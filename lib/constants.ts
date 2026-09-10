@@ -59,7 +59,16 @@ export const CLASSES = [
   "Other",
 ];
 
-export const DEFAULT_CATEGORIES = ["Rent", "Salary", "Other Expenses"];
+export const DEFAULT_CATEGORIES = [
+  "Rent",
+  "Salary",
+  "Food",
+  "Petrol",
+  "Utilities",
+  "Maintenance",
+  "Marketing",
+  "Other Expenses",
+];
 
 export const STORAGE_KEYS = {
   INCOME: "branch_dashboard_income",

@@ -45,6 +45,8 @@ import BranchTrendGraph from "@/components/BranchTrendGraph";
 import ClassProcedureComparison from "@/components/ClassProcedureComparison";
 import BranchProcedurePieChart from "@/components/BranchProcedurePieChart";
 import Authorized from "@/components/Authorized";
+import ProcedureIncomeBreakdownTable from "@/components/ProcedureIncomeBreakdownTable";
+import CategoryExpenseBreakdownTable from "@/components/CategoryExpenseBreakdownTable";
 import AddIncomeModal from "@/components/modals/AddIncomeModal";
 import AddClassIncomeModal from "@/components/modals/AddClassIncomeModal";
 import AddExtraExpenseModal from "@/components/modals/AddExtraExpenseModal";
@@ -81,6 +83,8 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
   const [endDate, setEndDate] = useState("");
   const [showTrend, setShowTrend] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [breakdownView, setBreakdownView] = useState<"both" | "income" | "expense">("both");
+  const [showDetailedLogs, setShowDetailedLogs] = useState(true);
 
   useEffect(() => {
     async function loadData() {
@@ -354,15 +358,108 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
     {} as BranchStatsMap
   );
 
+function getTodayStr(): string {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getYesterdayStr(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getStartOfWeekStr(): string {
+  const d = new Date();
+  const day = d.getDay();
+  const diff = d.getDate() - day + (day === 0 ? -6 : 1);
+  const monday = new Date(d.setDate(diff));
+  const year = monday.getFullYear();
+  const month = String(monday.getMonth() + 1).padStart(2, "0");
+  const dateNum = String(monday.getDate()).padStart(2, "0");
+  return `${year}-${month}-${dateNum}`;
+}
+
+function getStartOfMonthStr(): string {
+  const d = new Date();
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  return `${year}-${month}-01`;
+}
+
+function getStartOfYearStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-01-01`;
+}
+
   const clearDateFilter = () => {
     setStartDate("");
     setEndDate("");
   };
 
+  const applyDatePreset = (preset: "today" | "yesterday" | "thisWeek" | "thisMonth" | "thisYear" | "allTime") => {
+    const today = getTodayStr();
+    if (preset === "today") {
+      setStartDate(today);
+      setEndDate(today);
+      setPeriod("daily");
+    } else if (preset === "yesterday") {
+      const y = getYesterdayStr();
+      setStartDate(y);
+      setEndDate(y);
+      setPeriod("daily");
+    } else if (preset === "thisWeek") {
+      setStartDate(getStartOfWeekStr());
+      setEndDate(today);
+      setPeriod("weekly");
+    } else if (preset === "thisMonth") {
+      setStartDate(getStartOfMonthStr());
+      setEndDate(today);
+      setPeriod("monthly");
+    } else if (preset === "thisYear") {
+      setStartDate(getStartOfYearStr());
+      setEndDate(today);
+      setPeriod("yearly");
+    } else if (preset === "allTime") {
+      setStartDate("");
+      setEndDate("");
+    }
+  };
+
   const handlePeriodChange = (p: Period) => {
     setPeriod(p);
     setShowTrend(true);
+    const today = getTodayStr();
+    if (p === "daily") {
+      setStartDate(today);
+      setEndDate(today);
+    } else if (p === "weekly") {
+      setStartDate(getStartOfWeekStr());
+      setEndDate(today);
+    } else if (p === "monthly") {
+      setStartDate(getStartOfMonthStr());
+      setEndDate(today);
+    } else if (p === "yearly") {
+      setStartDate(getStartOfYearStr());
+      setEndDate(today);
+    }
   };
+
+  const dateRangeLabel = useMemo(() => {
+    if (startDate && endDate) {
+      if (startDate === endDate) return `${startDate}`;
+      return `${startDate} → ${endDate}`;
+    }
+    if (startDate) return `From ${startDate}`;
+    if (endDate) return `Up to ${endDate}`;
+    return "All Time";
+  }, [startDate, endDate]);
 
   if (loading) {
     return (
@@ -382,8 +479,12 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
           <h1 className="text-2xl font-bold text-[#16324F]">
             {title || (branchFilter ? `${branchFilter} Dashboard` : "Branch Performance Dashboard")}
           </h1>
-          <p className="text-xs text-slate-500 capitalize">
-            {branchFilter ? `${branchFilter} - ` : ""}{period} Overview
+          <p className="text-xs text-slate-500 capitalize flex items-center gap-1.5 mt-0.5">
+            <span>{branchFilter ? `${branchFilter} - ` : ""}{period} Overview</span>
+            <span className="text-slate-400">•</span>
+            <span className="font-medium text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+              📅 {dateRangeLabel}
+            </span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -402,7 +503,9 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
               </button>
             ))}
           </div>
-          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5">
+
+          {/* Date Range Picker with Quick Presets */}
+          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-1.5 shadow-xs">
             <span className="text-xs text-slate-500 font-medium">From:</span>
             <input
               type="date"
@@ -418,7 +521,11 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
               className="text-xs border border-slate-300 rounded px-1.5 py-1 w-32 focus:outline-none focus:ring-1 focus:ring-[#16324F]"
             />
             {(startDate || endDate) && (
-              <button onClick={clearDateFilter} className="text-xs text-red-500 hover:text-red-700 font-medium ml-1">
+              <button
+                onClick={clearDateFilter}
+                className="text-xs text-red-500 hover:text-red-700 font-medium ml-1 px-1.5 py-0.5 rounded hover:bg-red-50"
+                title="Clear date filter (show all records)"
+              >
                 Clear
               </button>
             )}
@@ -503,132 +610,311 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
       {/* Branch Procedure Pie Chart - shows class distribution for a specific branch */}
       {branchFilter && <BranchProcedurePieChart branch={branchFilter} classEntries={filteredClass} />}
 
-      <div className="grid grid-cols-1 lg:grid-cols-1 gap-6 mt-6">
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="font-semibold text-gray-800">Class-wise Income</h2>
-            {filteredClass.length > 0 && (
-              <button
-                onClick={() =>
-                  exportToXLSX(
-                    filteredClass.map((e) => ({
-                      Branch: e.branch,
-                      Date: e.date,
-                      Class: e.procClass,
-                      Procedures: e.procedures,
-                      Customers: e.customers,
-                      Income: e.income,
-                      "Returned Customers": e.returnedCustomers || 0,
-                      "Returned Amount": e.returnedAmount || 0,
-                      "Net Income": e.income - (e.returnedAmount || 0),
-                    })),
-                    "class-income"
-                  )
-                }
-                className="px-2.5 py-1 text-xs font-medium bg-[#16324F] text-white rounded hover:bg-[#0f2439] transition-colors"
-              >
-                Download XLSX
-              </button>
-            )}
+      {/* Itemized Breakdown Section: Procedure Income & Category Expenses */}
+      <div className="mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-xl font-bold text-[#16324F] flex items-center gap-2">
+              <span>📋</span> Itemized Breakdown (Income & Expenses)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Separate view for procedure income (hair removal, laser, etc.) and categorized expenses (food, petrol, rent, etc.)
+            </p>
           </div>
-          <ClasswiseTable
-            entries={filteredClass}
-            onDelete={handleDeleteClassEntry}
-            onReturn={handleReturnClassEntry}
-            onEdit={handleEditClassEntry}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Quick Date Range Presets */}
+            <div className="flex bg-slate-100 border border-slate-200 rounded-lg p-0.5 text-xs">
+              <button
+                onClick={() => applyDatePreset("today")}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  startDate === getTodayStr() && endDate === getTodayStr()
+                    ? "bg-white text-[#16324F] shadow-xs font-bold"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Today
+              </button>
+              <button
+                onClick={() => applyDatePreset("thisWeek")}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  startDate === getStartOfWeekStr() && endDate === getTodayStr()
+                    ? "bg-white text-[#16324F] shadow-xs font-bold"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                This Week
+              </button>
+              <button
+                onClick={() => applyDatePreset("thisMonth")}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  startDate === getStartOfMonthStr() && endDate === getTodayStr()
+                    ? "bg-white text-[#16324F] shadow-xs font-bold"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                This Month
+              </button>
+              <button
+                onClick={() => applyDatePreset("thisYear")}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  startDate === getStartOfYearStr() && endDate === getTodayStr()
+                    ? "bg-white text-[#16324F] shadow-xs font-bold"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                This Year
+              </button>
+              <button
+                onClick={() => applyDatePreset("allTime")}
+                className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                  !startDate && !endDate
+                    ? "bg-white text-[#16324F] shadow-xs font-bold"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                All Time
+              </button>
+            </div>
+
+            {/* View Switcher: Side by side vs single */}
+            <div className="flex bg-white border border-slate-200 rounded-lg p-1 shadow-xs">
+              <button
+                onClick={() => setBreakdownView("both")}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                  breakdownView === "both"
+                    ? "bg-[#16324F] text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Side by Side
+              </button>
+              <button
+                onClick={() => setBreakdownView("income")}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                  breakdownView === "income"
+                    ? "bg-emerald-700 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Income by Procedure
+              </button>
+              <button
+                onClick={() => setBreakdownView("expense")}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                  breakdownView === "expense"
+                    ? "bg-red-700 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Expenses by Category
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {breakdownView === "both" && (
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <ProcedureIncomeBreakdownTable
+              classEntries={filteredClass}
+              generalIncomeEntries={filteredIncome}
+              startDate={startDate}
+              endDate={endDate}
+              dateRangeLabel={dateRangeLabel}
+            />
+            <CategoryExpenseBreakdownTable
+              extraEntries={filteredExtra}
+              headOfficeEntries={filteredHeadOffice}
+              showHeadOfficeShare={!branchFilter}
+              branchShareFraction={1 / BRANCHES.length}
+              startDate={startDate}
+              endDate={endDate}
+              dateRangeLabel={dateRangeLabel}
+            />
+          </div>
+        )}
+
+        {breakdownView === "income" && (
+          <ProcedureIncomeBreakdownTable
+            classEntries={filteredClass}
+            generalIncomeEntries={filteredIncome}
+            startDate={startDate}
+            endDate={endDate}
+            dateRangeLabel={dateRangeLabel}
           />
-        </div>
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <h2 className="font-semibold text-gray-800">Extra Expenses</h2>
-            {filteredExtra.length > 0 && (
-              <button
-                onClick={() =>
-                  exportToXLSX(
-                    filteredExtra.map((e) => ({
-                      Branch: e.branch,
-                      Date: e.date,
-                      Category: e.category,
-                      Amount: e.amount,
-                    })),
-                    "extra-expenses"
-                  )
-                }
-                className="px-2.5 py-1 text-xs font-medium bg-[#16324F] text-white rounded hover:bg-[#0f2439] transition-colors"
-              >
-                Download XLSX
-              </button>
-            )}
-          </div>
-          <ExtraExpenseTable entries={filteredExtra} onDelete={handleDeleteExtraEntry} onEdit={handleEditExtraEntry} />
-        </div>
+        )}
+
+        {breakdownView === "expense" && (
+          <CategoryExpenseBreakdownTable
+            extraEntries={filteredExtra}
+            headOfficeEntries={filteredHeadOffice}
+            showHeadOfficeShare={!branchFilter}
+            branchShareFraction={1 / BRANCHES.length}
+            startDate={startDate}
+            endDate={endDate}
+            dateRangeLabel={dateRangeLabel}
+          />
+        )}
       </div>
 
-      <AlertsList stats={stats} />
-
-      {filteredIncome.length > 0 && (
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mt-6">
-          <div className="flex items-center justify-between p-4 border-b border-gray-100">
-            <h2 className="font-semibold text-gray-800">Income Entries</h2>
-            <button
-              onClick={() =>
-                exportToXLSX(
-                  filteredIncome.map((e) => ({
-                    Branch: e.branch,
-                    Date: e.date,
-                    Amount: e.amount,
-                  })),
-                  "income-entries"
-                )
-              }
-              className="px-2.5 py-1 text-xs font-medium bg-[#16324F] text-white rounded hover:bg-[#0f2439] transition-colors"
-            >
-              Download XLSX
-            </button>
+      {/* Detailed Transaction Records Section */}
+      <div className="mt-8 border-t border-slate-200 pt-6">
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-gray-800 flex items-center gap-2">
+              <span>📝</span> Detailed Transaction Ledger
+            </h2>
+            <p className="text-xs text-slate-500">
+              Individual class income records, extra expense receipts, and customer refund logs
+            </p>
           </div>
-          <div className="overflow-x-auto max-h-64 overflow-y-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-gray-50">
-                <tr className="text-left text-xs text-gray-500 uppercase tracking-wider">
-                  <th className="p-3">Branch</th>
-                  <th className="p-3">Date</th>
-                  <th className="p-3">Amount</th>
-                  <th className="p-3">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredIncome.map((entry) => (
-                  <tr key={entry.id} className="border-t border-gray-100 hover:bg-gray-50">
-                    <td className="p-3">{entry.branch}</td>
-                    <td className="p-3">{entry.date}</td>
-                    <td className="p-3 font-medium text-green-600">${entry.amount.toLocaleString()}</td>
-                    <td className="p-3">
-                      <div className="flex items-center gap-3">
-                        <Authorized permission="edit" fallback={null}>
-                          <button
-                            onClick={() => handleEditIncomeEntry(entry)}
-                            className="text-blue-500 hover:text-blue-700 text-xs font-medium"
-                          >
-                            Edit
-                          </button>
-                        </Authorized>
-                        <Authorized permission="delete" fallback={null}>
-                          <button
-                            onClick={() => handleDeleteIncome(entry.id)}
-                            className="text-red-500 hover:text-red-700 text-xs font-medium"
-                          >
-                            Delete
-                          </button>
-                        </Authorized>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <button
+            onClick={() => setShowDetailedLogs((prev) => !prev)}
+            className="text-xs font-medium text-slate-700 hover:text-slate-900 bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center gap-1.5 shadow-xs transition-colors hover:bg-slate-50"
+          >
+            <span>{showDetailedLogs ? "Hide Detailed Ledger" : "Show Detailed Ledger"}</span>
+            <span>{showDetailedLogs ? "▲" : "▼"}</span>
+          </button>
         </div>
-      )}
+
+        {showDetailedLogs && (
+          <>
+            <div className="grid grid-cols-1 lg:grid-cols-1 gap-6">
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h2 className="font-semibold text-gray-800">Class-wise Income Transactions</h2>
+                  {filteredClass.length > 0 && (
+                    <button
+                      onClick={() =>
+                        exportToXLSX(
+                          filteredClass.map((e) => ({
+                            Branch: e.branch,
+                            Date: e.date,
+                            Class: e.procClass,
+                            Procedures: e.procedures,
+                            Customers: e.customers,
+                            Income: e.income,
+                            "Returned Customers": e.returnedCustomers || 0,
+                            "Returned Amount": e.returnedAmount || 0,
+                            "Net Income": e.income - (e.returnedAmount || 0),
+                          })),
+                          "class-income-ledger"
+                        )
+                      }
+                      className="px-2.5 py-1 text-xs font-medium bg-[#16324F] text-white rounded hover:bg-[#0f2439] transition-colors"
+                    >
+                      Download XLSX
+                    </button>
+                  )}
+                </div>
+                <ClasswiseTable
+                  entries={filteredClass}
+                  onDelete={handleDeleteClassEntry}
+                  onReturn={handleReturnClassEntry}
+                  onEdit={handleEditClassEntry}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <h2 className="font-semibold text-gray-800">Extra Expense Transactions</h2>
+                  {filteredExtra.length > 0 && (
+                    <button
+                      onClick={() =>
+                        exportToXLSX(
+                          filteredExtra.map((e) => ({
+                            Branch: e.branch,
+                            Date: e.date,
+                            Category: e.category,
+                            Amount: e.amount,
+                          })),
+                          "extra-expenses-ledger"
+                        )
+                      }
+                      className="px-2.5 py-1 text-xs font-medium bg-[#16324F] text-white rounded hover:bg-[#0f2439] transition-colors"
+                    >
+                      Download XLSX
+                    </button>
+                  )}
+                </div>
+                <ExtraExpenseTable
+                  entries={filteredExtra}
+                  onDelete={handleDeleteExtraEntry}
+                  onEdit={handleEditExtraEntry}
+                />
+              </div>
+            </div>
+
+            {filteredIncome.length > 0 && (
+              <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mt-6">
+                <div className="flex items-center justify-between p-4 border-b border-gray-100">
+                  <h2 className="font-semibold text-gray-800">General Income Entries</h2>
+                  <button
+                    onClick={() =>
+                      exportToXLSX(
+                        filteredIncome.map((e) => ({
+                          Branch: e.branch,
+                          Date: e.date,
+                          Amount: e.amount,
+                        })),
+                        "general-income-ledger"
+                      )
+                    }
+                    className="px-2.5 py-1 text-xs font-medium bg-[#16324F] text-white rounded hover:bg-[#0f2439] transition-colors"
+                  >
+                    Download XLSX
+                  </button>
+                </div>
+                <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                  <table className="w-full text-sm">
+                    <thead className="sticky top-0 bg-gray-50">
+                      <tr className="text-left text-xs text-gray-500 uppercase tracking-wider">
+                        <th className="p-3">Branch</th>
+                        <th className="p-3">Date</th>
+                        <th className="p-3">Amount</th>
+                        <th className="p-3">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredIncome.map((entry) => (
+                        <tr key={entry.id} className="border-t border-gray-100 hover:bg-gray-50">
+                          <td className="p-3">{entry.branch}</td>
+                          <td className="p-3">{entry.date}</td>
+                          <td className="p-3 font-medium text-green-600">${entry.amount.toLocaleString()}</td>
+                          <td className="p-3">
+                            <div className="flex items-center gap-1.5">
+                              <Authorized permission="edit" fallback={null}>
+                                <button
+                                  onClick={() => handleEditIncomeEntry(entry)}
+                                  className="text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded px-2 py-1 transition-colors"
+                                >
+                                  Edit
+                                </button>
+                              </Authorized>
+                              <Authorized permission="delete" fallback={null}>
+                                <button
+                                  onClick={() => {
+                                    if (window.confirm("Are you sure you want to delete this general income entry?")) {
+                                      handleDeleteIncome(entry.id);
+                                    }
+                                  }}
+                                  className="text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-300 rounded px-2 py-1 transition-colors"
+                                >
+                                  Delete
+                                </button>
+                              </Authorized>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       {/* Head Office Section */}
       {!branchFilter && (
