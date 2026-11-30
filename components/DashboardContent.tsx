@@ -9,6 +9,8 @@ import {
   Period,
   Branch,
   BranchStatsMap,
+  ProductSaleEntry,
+  ProductSaleType,
 } from "@/types";
 import { useAuth } from "@/components/AuthProvider";
 import { BRANCHES, DEFAULT_CATEGORIES } from "@/lib/constants";
@@ -32,6 +34,10 @@ import {
   updateHeadOfficeExpenseEntry,
   fetchCategories,
   saveCategories,
+  fetchProductSaleEntries,
+  addProductSaleEntry,
+  updateProductSaleEntry,
+  deleteProductSaleEntry,
 } from "@/lib/firestoreService";
 import KPISection from "@/components/KPISection";
 import ChartsSection from "@/components/ChartsSection";
@@ -51,6 +57,8 @@ import AddIncomeModal from "@/components/modals/AddIncomeModal";
 import AddClassIncomeModal from "@/components/modals/AddClassIncomeModal";
 import AddExtraExpenseModal from "@/components/modals/AddExtraExpenseModal";
 import AddHeadOfficeExpenseModal from "@/components/modals/AddHeadOfficeExpenseModal";
+import AddProductSaleModal from "@/components/modals/AddProductSaleModal";
+import DermaClinicSection from "@/components/DermaClinicSection";
 
 interface DashboardContentProps {
   branchFilter?: Branch;
@@ -64,6 +72,9 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
   const [extraEntries, setExtraEntries] = useState<ExtraExpenseEntry[]>([]);
   const [headOfficeEntries, setHeadOfficeEntries] = useState<HeadOfficeExpenseEntry[]>([]);
   const [categories, setCategories] = useState<string[]>(DEFAULT_CATEGORIES);
+  const [productEntries, setProductEntries] = useState<ProductSaleEntry[]>([]);
+  const [productModalType, setProductModalType] = useState<ProductSaleType | null>(null);
+  const [editingProductEntry, setEditingProductEntry] = useState<ProductSaleEntry | null>(null);
 
   const [showIncomeModal, setShowIncomeModal] = useState(false);
   const [showClassModal, setShowClassModal] = useState(false);
@@ -89,13 +100,18 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
   useEffect(() => {
     async function loadData() {
       try {
-        const [income, classInc, extraExp, headOfficeExp, cats] = await Promise.all([
+        const [income, classInc, extraExp, headOfficeExp, cats, products] = await Promise.all([
           fetchIncomeEntries(),
           fetchClassIncomeEntries(),
           fetchExtraExpenseEntries(),
           fetchHeadOfficeExpenseEntries(),
           fetchCategories(),
+          fetchProductSaleEntries().catch((err) => {
+            console.error("Error loading derma/clinic entries:", err);
+            return [] as ProductSaleEntry[];
+          }),
         ]);
+        setProductEntries(products);
         setIncomeEntries(income);
         setClassEntries(classInc);
         setExtraEntries(extraExp);
@@ -183,6 +199,34 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
     },
     [categories]
   );
+
+  const handleSaveProductSale = useCallback(async (entry: Omit<ProductSaleEntry, "id">, id?: string) => {
+    try {
+      if (id) {
+        await updateProductSaleEntry(id, entry);
+        setProductEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...entry } : e)));
+      } else {
+        const saved = await addProductSaleEntry(entry);
+        setProductEntries((prev) => [saved, ...prev]);
+      }
+    } catch (err) {
+      console.error("Error saving derma/clinic entry:", err);
+    }
+  }, []);
+
+  const handleEditProductEntry = useCallback((entry: ProductSaleEntry) => {
+    setEditingProductEntry(entry);
+    setProductModalType(entry.type);
+  }, []);
+
+  const handleDeleteProductEntry = useCallback(async (id: string) => {
+    try {
+      await deleteProductSaleEntry(id);
+      setProductEntries((prev) => prev.filter((e) => e.id !== id));
+    } catch (err) {
+      console.error("Error deleting derma/clinic entry:", err);
+    }
+  }, []);
 
   const handleDeleteClassEntry = useCallback(async (id: string) => {
     try {
@@ -282,6 +326,16 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
     [extraEntries, branchFilter]
   );
 
+  const filteredProducts = useMemo(() => {
+    const list = branchFilter ? productEntries.filter((e) => e.branch === branchFilter) : productEntries;
+    if (!startDate && !endDate) return list;
+    return list.filter((e) => {
+      if (startDate && e.date < startDate) return false;
+      if (endDate && e.date > endDate) return false;
+      return true;
+    });
+  }, [productEntries, branchFilter, startDate, endDate]);
+
   const filteredIncome = useMemo(() => {
     if (!startDate && !endDate) return branchIncome;
     return branchIncome.filter((e) => {
@@ -341,6 +395,13 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
       const custs = filteredClass
         .filter((e) => e.branch === b)
         .reduce((s, e) => s + e.customers, 0);
+      // Derma & Clinic: sale price counts as income, cost price as expense
+      const prodSale = filteredProducts
+        .filter((e) => e.branch === b)
+        .reduce((s, e) => s + e.salePrice, 0);
+      const prodCost = filteredProducts
+        .filter((e) => e.branch === b)
+        .reduce((s, e) => s + e.costPrice, 0);
 
       // Branch expense includes its own extra expenses.
       // On the overall dashboard, we also share head office expense evenly across all branches.
@@ -348,8 +409,8 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
       const hoShare = branchFilter ? 0 : totalHeadOfficeExpense / BRANCHES.length;
 
       acc[b] = {
-        income: inc + clsInc,
-        expense: extExp + hoShare,
+        income: inc + clsInc + prodSale,
+        expense: extExp + hoShare + prodCost,
         procedures: procs,
         customers: custs,
       };
@@ -586,6 +647,25 @@ function getStartOfYearStr(): string {
           >
             + Head Office Expense
           </button>
+          {(["derma", "clinic"] as ProductSaleType[]).map((t) => (
+            <button
+              key={t}
+              onClick={() => {
+                setEditingProductEntry(null);
+                setProductModalType(t);
+              }}
+              disabled={!canCreate}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors ${
+                canCreate
+                  ? t === "derma"
+                    ? "bg-pink-600 text-white hover:bg-pink-700"
+                    : "bg-teal-600 text-white hover:bg-teal-700"
+                  : "bg-slate-200 text-slate-400 cursor-not-allowed"
+              }`}
+            >
+              + {t === "derma" ? "Derma" : "Clinic"}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -593,6 +673,13 @@ function getStartOfYearStr(): string {
       <ChartsSection stats={stats} />
 
       {!branchFilter && <BranchTable stats={stats} />}
+
+      <DermaClinicSection
+        entries={filteredProducts}
+        branchFilter={branchFilter}
+        onEdit={handleEditProductEntry}
+        onDelete={handleDeleteProductEntry}
+      />
 
       {showTrend && (
         <BranchTrendGraph
@@ -999,6 +1086,17 @@ function getStartOfYearStr(): string {
         onSave={handleSaveHeadOfficeExpense}
         categories={categories}
         initialEntry={editingHeadOfficeEntry}
+      />
+      <AddProductSaleModal
+        isOpen={productModalType !== null}
+        type={productModalType ?? "derma"}
+        onClose={() => {
+          setProductModalType(null);
+          setEditingProductEntry(null);
+        }}
+        onSave={handleSaveProductSale}
+        initialEntry={editingProductEntry}
+        fixedBranch={branchFilter}
       />
     </>
   );

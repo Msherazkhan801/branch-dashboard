@@ -62,3 +62,14 @@ export interface TrendDataPoint {
   procedures: number;
   customers: number;
 }
+
+export type ProductSaleType = "derma" | "clinic";
+
+export interface ProductSaleEntry {
+  id: string;
+  branch: Branch;
+  date: string;
+  type: ProductSaleType;
+  costPrice: number;
+  salePrice: number;
+}

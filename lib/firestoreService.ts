@@ -11,7 +11,7 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import { IncomeEntry, ClassIncomeEntry, ExtraExpenseEntry, HeadOfficeExpenseEntry } from "@/types";
+import { IncomeEntry, ClassIncomeEntry, ExtraExpenseEntry, HeadOfficeExpenseEntry, ProductSaleEntry } from "@/types";
 import { DEFAULT_CATEGORIES } from "./constants";
 
 // ---------- Collections ----------
@@ -19,6 +19,7 @@ const INCOME_COLLECTION = "income";
 const CLASS_INCOME_COLLECTION = "classwiseIncome";
 const EXTRA_EXPENSE_COLLECTION = "extraExpense";
 const HEAD_OFFICE_EXPENSE_COLLECTION = "headOfficeExpense";
+const PRODUCT_SALES_COLLECTION = "productSales";
 const CATEGORIES_DOC = "categories";
 const CATEGORIES_COLLECTION = "appConfig";
 
@@ -180,6 +181,46 @@ export async function updateHeadOfficeExpenseEntry(id: string, data: Partial<Hea
 
 export async function deleteHeadOfficeExpenseEntry(id: string): Promise<void> {
   await deleteDoc(doc(db, HEAD_OFFICE_EXPENSE_COLLECTION, id));
+}
+
+// ===================== DERMA / CLINIC PRODUCT SALES =====================
+
+export async function fetchProductSaleEntries(): Promise<ProductSaleEntry[]> {
+  const q = query(collection(db, PRODUCT_SALES_COLLECTION), orderBy("date", "desc"));
+  const snapshot = await getDocs(q);
+  return snapshot.docs.map((d) => ({
+    id: d.id,
+    branch: d.data().branch,
+    date: toDateString(d.data().date),
+    type: d.data().type,
+    costPrice: d.data().costPrice ?? 0,
+    salePrice: d.data().salePrice ?? 0,
+  })) as ProductSaleEntry[];
+}
+
+export async function addProductSaleEntry(entry: Omit<ProductSaleEntry, "id">): Promise<ProductSaleEntry> {
+  const docRef = await addDoc(collection(db, PRODUCT_SALES_COLLECTION), {
+    branch: entry.branch,
+    date: Timestamp.fromDate(new Date(entry.date)),
+    type: entry.type,
+    costPrice: entry.costPrice,
+    salePrice: entry.salePrice,
+  });
+  return { ...entry, id: docRef.id };
+}
+
+export async function updateProductSaleEntry(id: string, data: Partial<ProductSaleEntry>): Promise<void> {
+  const updateData: Record<string, unknown> = {};
+  if (data.branch !== undefined) updateData.branch = data.branch;
+  if (data.date !== undefined) updateData.date = Timestamp.fromDate(new Date(data.date));
+  if (data.type !== undefined) updateData.type = data.type;
+  if (data.costPrice !== undefined) updateData.costPrice = data.costPrice;
+  if (data.salePrice !== undefined) updateData.salePrice = data.salePrice;
+  await updateDoc(doc(db, PRODUCT_SALES_COLLECTION, id), updateData);
+}
+
+export async function deleteProductSaleEntry(id: string): Promise<void> {
+  await deleteDoc(doc(db, PRODUCT_SALES_COLLECTION, id));
 }
 
 // ===================== USERS (for admin-created users/managers) =====================
