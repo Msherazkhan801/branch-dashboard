@@ -149,7 +149,7 @@ export default function DermaClinicSection({ entries, branchFilter, tableOnly = 
                   <th className="p-3">Date</th>
                   <th className="p-3">Cost Price</th>
                   <th className="p-3">Sale Price</th>
-                  <th className="p-3">Profit</th>
+                  {!tableOnly && <th className="p-3">Profit</th>}
                   <th className="p-3">Actions</th>
                 </tr>
               </thead>
@@ -163,9 +163,11 @@ export default function DermaClinicSection({ entries, branchFilter, tableOnly = 
                       <td className="p-3">{e.date}</td>
                       <td className="p-3 text-red-600">${e.costPrice.toLocaleString()}</td>
                       <td className="p-3 text-green-600">${e.salePrice.toLocaleString()}</td>
-                      <td className={`p-3 font-medium ${profit >= 0 ? "text-green-700" : "text-red-700"}`}>
-                        ${profit.toLocaleString()}
-                      </td>
+                      {!tableOnly && (
+                        <td className={`p-3 font-medium ${profit >= 0 ? "text-green-700" : "text-red-700"}`}>
+                          ${profit.toLocaleString()}
+                        </td>
+                      )}
                       <td className="p-3">
                         <div className="flex items-center gap-1.5">
                           <Authorized permission="edit" fallback={null}>
