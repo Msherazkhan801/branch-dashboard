@@ -88,6 +88,8 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
   const { user, hasPermission } = useAuth();
   // Summary KPI cards (income / expenses / profit / procedures / customers) are only for admins and managers
   const canSeeTotals = user?.role === "admin" || user?.role === "manager";
+  // Data-entry users only get the add buttons and the entry tables (no filters, charts or totals)
+  const isDataEntry = user?.role === "data-entry";
   const canCreate = hasPermission("create");
   const canEdit = hasPermission("edit");
   const canDelete = hasPermission("delete");
@@ -542,6 +544,7 @@ function getStartOfYearStr(): string {
           <h1 className="text-2xl font-bold text-[#16324F]">
             {title || (branchFilter ? `${branchFilter} Dashboard` : "Branch Performance Dashboard")}
           </h1>
+          {!isDataEntry && (
           <p className="text-xs text-slate-500 capitalize flex items-center gap-1.5 mt-0.5">
             <span>{branchFilter ? `${branchFilter} - ` : ""}{period} Overview</span>
             <span className="text-slate-400">•</span>
@@ -549,8 +552,11 @@ function getStartOfYearStr(): string {
               📅 {dateRangeLabel}
             </span>
           </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          {!isDataEntry && (
+          <>
           <div className="flex bg-white border rounded-lg overflow-hidden border-slate-200">
             {(["daily", "weekly", "monthly", "yearly"] as Period[]).map((p) => (
               <button
@@ -593,6 +599,8 @@ function getStartOfYearStr(): string {
               </button>
             )}
           </div>
+          </>
+          )}
           <button
             onClick={() => {
               setEditingIncomeEntry(null);
@@ -672,18 +680,19 @@ function getStartOfYearStr(): string {
       </div>
 
       {canSeeTotals && <KPISection stats={stats} />}
-      <ChartsSection stats={stats} />
+      {!isDataEntry && <ChartsSection stats={stats} />}
 
-      {!branchFilter && <BranchTable stats={stats} />}
+      {!isDataEntry && !branchFilter && <BranchTable stats={stats} />}
 
       <DermaClinicSection
         entries={filteredProducts}
         branchFilter={branchFilter}
+        tableOnly={isDataEntry}
         onEdit={handleEditProductEntry}
         onDelete={handleDeleteProductEntry}
       />
 
-      {showTrend && (
+      {!isDataEntry && showTrend && (
         <BranchTrendGraph
           period={period}
           incomeEntries={filteredIncome}
@@ -694,12 +703,13 @@ function getStartOfYearStr(): string {
       )}
 
       {/* Class Procedure Comparison - shows per-class procedure comparison across branches */}
-      {!branchFilter && <ClassProcedureComparison classEntries={filteredClass} />}
+      {!isDataEntry && !branchFilter && <ClassProcedureComparison classEntries={filteredClass} />}
 
       {/* Branch Procedure Pie Chart - shows class distribution for a specific branch */}
-      {branchFilter && <BranchProcedurePieChart branch={branchFilter} classEntries={filteredClass} />}
+      {!isDataEntry && branchFilter && <BranchProcedurePieChart branch={branchFilter} classEntries={filteredClass} />}
 
       {/* Itemized Breakdown Section: Procedure Income & Category Expenses */}
+      {!isDataEntry && (
       <div className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
@@ -846,6 +856,8 @@ function getStartOfYearStr(): string {
         )}
       </div>
 
+      )}
+
       {/* Detailed Transaction Records Section */}
       <div className="mt-8 border-t border-slate-200 pt-6">
         <div className="flex items-center justify-between mb-4">
@@ -857,6 +869,7 @@ function getStartOfYearStr(): string {
               Individual class income records, extra expense receipts, and customer refund logs
             </p>
           </div>
+          {!isDataEntry && (
           <button
             onClick={() => setShowDetailedLogs((prev) => !prev)}
             className="text-xs font-medium text-slate-700 hover:text-slate-900 bg-white border border-slate-200 rounded-lg px-3 py-1.5 flex items-center gap-1.5 shadow-xs transition-colors hover:bg-slate-50"
@@ -864,9 +877,10 @@ function getStartOfYearStr(): string {
             <span>{showDetailedLogs ? "Hide Detailed Ledger" : "Show Detailed Ledger"}</span>
             <span>{showDetailedLogs ? "▲" : "▼"}</span>
           </button>
+          )}
         </div>
 
-        {showDetailedLogs && (
+        {(showDetailedLogs || isDataEntry) && (
           <>
             <div className="grid grid-cols-1 lg:grid-cols-1 gap-6">
               <div>
@@ -1013,7 +1027,7 @@ function getStartOfYearStr(): string {
             <h2 className="text-xl font-bold text-[#16324F]">Head Office</h2>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+          <div className={`grid grid-cols-1 gap-6 mb-6 ${isDataEntry ? "" : "lg:grid-cols-2"}`}>
             <div>
               <div className="flex items-center justify-between mb-2">
                 <h2 className="font-semibold text-gray-800">Head Office Expenses</h2>
@@ -1041,9 +1055,11 @@ function getStartOfYearStr(): string {
                 onEdit={handleEditHeadOfficeEntry}
               />
             </div>
-            <div>
-              <HeadOfficeExpenseGraph period={period} entries={filteredHeadOffice} />
-            </div>
+            {!isDataEntry && (
+              <div>
+                <HeadOfficeExpenseGraph period={period} entries={filteredHeadOffice} />
+              </div>
+            )}
           </div>
         </div>
       )}

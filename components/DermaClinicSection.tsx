@@ -21,6 +21,8 @@ ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend)
 interface DermaClinicSectionProps {
   entries: ProductSaleEntry[];
   branchFilter?: Branch;
+  /** Show only the entries table (no summary cards or chart) */
+  tableOnly?: boolean;
   onEdit: (entry: ProductSaleEntry) => void;
   onDelete: (id: string) => void;
 }
@@ -28,7 +30,7 @@ interface DermaClinicSectionProps {
 const sum = (list: ProductSaleEntry[], key: "costPrice" | "salePrice") =>
   list.reduce((s, e) => s + (e[key] || 0), 0);
 
-export default function DermaClinicSection({ entries, branchFilter, onEdit, onDelete }: DermaClinicSectionProps) {
+export default function DermaClinicSection({ entries, branchFilter, tableOnly = false, onEdit, onDelete }: DermaClinicSectionProps) {
   const totals = useMemo(() => {
     const derma = entries.filter((e) => e.type === "derma");
     const clinic = entries.filter((e) => e.type === "clinic");
@@ -89,6 +91,8 @@ export default function DermaClinicSection({ entries, branchFilter, onEdit, onDe
     <div className="mt-6">
       <h2 className="text-xl font-bold text-[#16324F] mb-3">💊 Derma &amp; Clinic</h2>
 
+      {!tableOnly && (
+      <>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
         {cards.map((c) => {
           const profit = c.sale - c.cost;
@@ -124,6 +128,12 @@ export default function DermaClinicSection({ entries, branchFilter, onEdit, onDe
           <Bar data={chartData} options={options} />
         </div>
       </div>
+      </>
+      )}
+
+      {tableOnly && entries.length === 0 && (
+        <p className="text-sm text-gray-400 bg-white rounded-xl border border-gray-200 p-4">No derma or clinic entries yet.</p>
+      )}
 
       {entries.length > 0 && (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mt-4">
