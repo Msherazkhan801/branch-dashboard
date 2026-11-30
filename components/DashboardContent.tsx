@@ -85,7 +85,9 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
   const [editingExtraEntry, setEditingExtraEntry] = useState<ExtraExpenseEntry | null>(null);
   const [editingHeadOfficeEntry, setEditingHeadOfficeEntry] = useState<HeadOfficeExpenseEntry | null>(null);
 
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
+  // Summary KPI cards (income / expenses / profit / procedures / customers) are only for admins and managers
+  const canSeeTotals = user?.role === "admin" || user?.role === "manager";
   const canCreate = hasPermission("create");
   const canEdit = hasPermission("edit");
   const canDelete = hasPermission("delete");
@@ -669,7 +671,7 @@ function getStartOfYearStr(): string {
         </div>
       </div>
 
-      <KPISection stats={stats} />
+      {canSeeTotals && <KPISection stats={stats} />}
       <ChartsSection stats={stats} />
 
       {!branchFilter && <BranchTable stats={stats} />}
