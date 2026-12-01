@@ -398,8 +398,8 @@ export default function CEODashboardPage() {
       totalExpenses,
       branchExpenses,
       headOfficeExpenses,
-      // Operating net profit = income − expenses + derma profit + clinic profit
-      operatingProfit: totalIncome - totalExpenses + dermaProfit + clinicProfit,
+      // Operating net profit = total income + derma profit + pharmacy (clinic) profit
+      operatingProfit: totalIncome + dermaProfit + clinicProfit,
       clinicProfit,
       dermaProfit,
     };
@@ -565,23 +565,14 @@ export default function CEODashboardPage() {
     );
   }
 
-  const receiptRows: { label: string; sub: string; value: number; kind?: "minus" | "total" }[] = receipt
+  const receiptRows: { label: string; sub: string; value: number; kind?: "minus" | "total" | "info" }[] = receipt
     ? [
         { label: "Total Income", sub: "Daily income + procedures (net of returns)", value: receipt.totals.totalIncome },
-        {
-          label: "Total Expenses",
-          sub:
-            receipt.totals.branchExpenses !== undefined && receipt.totals.headOfficeExpenses !== undefined
-              ? `Branch ${formatRs(receipt.totals.branchExpenses)} + head office ${formatRs(receipt.totals.headOfficeExpenses)}`
-              : "Branch expenses + head office",
-          value: receipt.totals.totalExpenses,
-          kind: "minus",
-        },
         { label: "Derma Profit", sub: "Derma sales − cost", value: receipt.totals.dermaProfit },
         { label: "Pharmacy Profit", sub: "Pharmacy sales − cost", value: receipt.totals.pharmacyProfit },
         {
           label: "Operating Net Profit",
-          sub: "Income − expenses + derma + pharmacy",
+          sub: "Total income + derma + pharmacy",
           value: receipt.totals.operatingProfit,
           kind: "total",
         },
@@ -590,6 +581,16 @@ export default function CEODashboardPage() {
           sub: receipt.deductionNote || "CEO deduction · from operating net profit",
           value: receipt.deduction,
           kind: "minus",
+        },
+        {
+          label: "Total Expenses",
+          sub:
+            receipt.totals.branchExpenses !== undefined && receipt.totals.headOfficeExpenses !== undefined
+              ? `Branch ${formatRs(receipt.totals.branchExpenses)} + head office ${formatRs(receipt.totals.headOfficeExpenses)}`
+              : "Branch expenses + head office",
+          // shown for reference only — not part of the profit calculation
+          value: receipt.totals.totalExpenses,
+          kind: "info",
         },
       ]
     : [];
@@ -730,7 +731,7 @@ export default function CEODashboardPage() {
             <StatCard
               title="Operating Net Profit"
               value={figures.operatingProfit}
-              hint={`${formatRs(figures.totalIncome)} income − ${formatRs(figures.totalExpenses)} expenses + derma ${formatRs(
+              hint={`${formatRs(figures.totalIncome)} income + derma ${formatRs(
                 figures.dermaProfit
               )} + pharmacy ${formatRs(figures.clinicProfit)}`}
               icon={<StethoscopeIcon />}
@@ -1109,15 +1110,28 @@ export default function CEODashboardPage() {
                     {receiptRows.map((row) => (
                       <tr
                         key={row.label}
-                        className={`border-b border-dashed border-slate-200 ${row.kind === "total" ? "bg-teal-50/70" : ""}`}
+                        className={`border-b border-dashed border-slate-200 ${
+                          row.kind === "total" ? "bg-teal-50/70" : row.kind === "info" ? "bg-slate-50 text-slate-500" : ""
+                        }`}
                       >
                         <td className="py-2.5 pr-2">
-                          <p className="font-semibold text-slate-800">{row.label}</p>
+                          <p className={`font-semibold ${row.kind === "info" ? "text-slate-500" : "text-slate-800"}`}>
+                            {row.label}
+                            {row.kind === "info" && (
+                              <span className="ml-1.5 text-[10px] font-normal uppercase tracking-wider text-slate-400">
+                                for reference
+                              </span>
+                            )}
+                          </p>
                           <p className="text-[11px] text-slate-400">{row.sub}</p>
                         </td>
                         <td
                           className={`py-2.5 text-right font-semibold tabular-nums ${
-                            row.kind === "minus" ? "text-rose-600" : row.value < 0 ? "text-rose-600" : "text-slate-800"
+                            row.kind === "info"
+                              ? "text-slate-500"
+                              : row.kind === "minus" || row.value < 0
+                                ? "text-rose-600"
+                                : "text-slate-800"
                           }`}
                         >
                           {row.kind === "minus" ? `(${formatRs(row.value)})` : formatRs(row.value)}
