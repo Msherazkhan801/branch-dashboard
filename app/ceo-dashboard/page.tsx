@@ -332,11 +332,11 @@ export default function CEODashboardPage() {
     const dermaProfit = profitOf("derma");
 
     return {
-      branchIncome: totalIncome,
-      // CEO total income = branch income + clinic profit + derma profit
-      totalIncome: totalIncome + clinicProfit + dermaProfit,
+      // Total income = branch income only (daily income + procedures)
+      totalIncome,
       totalExpenses,
-      operatingProfit: totalIncome - totalExpenses,
+      // Operating net profit = income − expenses + derma profit + clinic profit
+      operatingProfit: totalIncome - totalExpenses + dermaProfit + clinicProfit,
       clinicProfit,
       dermaProfit,
     };
@@ -399,11 +399,17 @@ export default function CEODashboardPage() {
   }
 
   const receiptRows: { label: string; sub: string; value: number; kind?: "minus" | "total" }[] = [
-    { label: "Branch Income", sub: "Daily income + procedures (net of returns)", value: figures.branchIncome },
-    { label: "Clinic Profit", sub: "Clinic sales − cost", value: figures.clinicProfit },
+    { label: "Total Income", sub: "Daily income + procedures (net of returns)", value: figures.totalIncome },
+    { label: "Total Expenses", sub: "Branch expenses + head office", value: figures.totalExpenses, kind: "minus" },
     { label: "Derma Profit", sub: "Derma sales − cost", value: figures.dermaProfit },
-    { label: "Total Income", sub: "Branch income + clinic + derma", value: figures.totalIncome, kind: "total" },
-    { label: "Deduction", sub: deductionNote || "CEO deduction", value: deduction, kind: "minus" },
+    { label: "Pharmacy Profit", sub: "Pharmacy sales − cost", value: figures.clinicProfit },
+    {
+      label: "Operating Net Profit",
+      sub: "Income − expenses + derma + pharmacy",
+      value: figures.operatingProfit,
+      kind: "total",
+    },
+    { label: "Deduction", sub: deductionNote || "CEO deduction · from total income", value: deduction, kind: "minus" },
   ];
 
   return (
@@ -523,37 +529,39 @@ export default function CEODashboardPage() {
         <div className="grid gap-5 md:grid-cols-2">
           <div className="md:col-span-2">
             <StatCard
-              title="Total Income"
-              value={figures.totalIncome}
-              hint={`Branch income ${formatRs(figures.branchIncome)} + clinic ${formatRs(figures.clinicProfit)} + derma ${formatRs(figures.dermaProfit)}`}
-              icon={<WalletIcon />}
-              theme="teal"
+              title="Operating Net Profit"
+              value={figures.operatingProfit}
+              hint={`${formatRs(figures.totalIncome)} income − ${formatRs(figures.totalExpenses)} expenses + derma ${formatRs(
+                figures.dermaProfit
+              )} + pharmacy ${formatRs(figures.clinicProfit)}`}
+              icon={<StethoscopeIcon />}
+              theme="blue"
               delay={0}
             />
           </div>
-          <StatCard
-            title="Operating Net Profit"
-            value={figures.operatingProfit}
-            hint={`Clinical net · ${formatRs(figures.totalIncome)} income − ${formatRs(figures.totalExpenses)} expenses`}
-            icon={<StethoscopeIcon />}
-            theme="blue"
-            delay={80}
-          />
-          <StatCard
-            title="Clinic Profit"
-            value={figures.clinicProfit}
-            hint="Clinic / medicine sales − cost price"
-            icon={<PillIcon />}
-            theme="green"
-            delay={180}
-          />
           <StatCard
             title="Derma Profit"
             value={figures.dermaProfit}
             hint="Derma sales − cost price"
             icon={<MedKitIcon />}
             theme="purple"
-            delay={280}
+            delay={100}
+          />
+          <StatCard
+            title="Pharmacy Profit"
+            value={figures.clinicProfit}
+            hint="Pharmacy / medicine sales − cost price"
+            icon={<PillIcon />}
+            theme="green"
+            delay={200}
+          />
+          <StatCard
+            title="Total Income"
+            value={figures.totalIncome}
+            hint="All branches · daily income + procedures"
+            icon={<WalletIcon />}
+            theme="teal"
+            delay={300}
           />
           <StatCard
             title="Deduction"
@@ -561,7 +569,7 @@ export default function CEODashboardPage() {
             hint={deductionNote || "Entered below · subtracted from total income"}
             icon={<DeductionIcon />}
             theme="orange"
-            delay={380}
+            delay={400}
           />
         </div>
 
@@ -758,20 +766,6 @@ export default function CEODashboardPage() {
                     <p className="text-[11px] text-blue-100/80">Total Income − Deduction</p>
                   </div>
                   <p className="text-2xl font-extrabold tabular-nums">{formatRs(netProfit)}</p>
-                </div>
-
-                {/* Reference figures */}
-                <div className="mt-3 grid grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-lg border border-slate-200 px-3 py-2">
-                    <p className="text-slate-400">Total Expenses (ref.)</p>
-                    <p className="font-semibold tabular-nums text-slate-700">{formatRs(figures.totalExpenses)}</p>
-                  </div>
-                  <div className="rounded-lg border border-slate-200 px-3 py-2 text-right">
-                    <p className="text-slate-400">Operating Net Profit (ref.)</p>
-                    <p className={`font-semibold tabular-nums ${figures.operatingProfit < 0 ? "text-rose-600" : "text-slate-700"}`}>
-                      {formatRs(figures.operatingProfit)}
-                    </p>
-                  </div>
                 </div>
 
                 {/* Signatures */}
