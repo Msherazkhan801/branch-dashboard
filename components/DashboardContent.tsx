@@ -399,13 +399,8 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
       const custs = filteredClass
         .filter((e) => e.branch === b)
         .reduce((s, e) => s + e.customers, 0);
-      // Derma & Clinic: sale price counts as income, cost price as expense
-      const prodSale = filteredProducts
-        .filter((e) => e.branch === b)
-        .reduce((s, e) => s + e.salePrice, 0);
-      const prodCost = filteredProducts
-        .filter((e) => e.branch === b)
-        .reduce((s, e) => s + e.costPrice, 0);
+      // Note: Derma & Clinic sales are intentionally NOT included in these totals.
+      // Their profit is only counted on the CEO Dashboard.
 
       // Branch expense includes its own extra expenses.
       // On the overall dashboard, we also share head office expense evenly across all branches.
@@ -413,8 +408,8 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
       const hoShare = branchFilter ? 0 : totalHeadOfficeExpense / BRANCHES.length;
 
       acc[b] = {
-        income: inc + clsInc + prodSale,
-        expense: extExp + hoShare + prodCost,
+        income: inc + clsInc,
+        expense: extExp + hoShare,
         procedures: procs,
         customers: custs,
       };

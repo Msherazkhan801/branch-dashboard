@@ -41,6 +41,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Branch 4", href: "/branch/branch-4", icon: "🏢" },
   { label: "Head Office", href: "/head-office", icon: "🏛️" },
   { label: "Users", href: "/users", icon: "👥", adminOnly: true },
+  { label: "CEO Dashboard", href: "/ceo-dashboard", icon: "💼", adminOnly: true },
 ];
 
 export const CLASSES = [
