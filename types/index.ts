@@ -73,3 +73,24 @@ export interface ProductSaleEntry {
   costPrice: number;
   salePrice: number;
 }
+
+/** Figures captured at the moment a CEO deduction was saved (used to reprint its receipt). */
+export interface CeoDeductionSnapshot {
+  periodLabel: string;
+  totalIncome: number;
+  totalExpenses: number;
+  dermaProfit: number;
+  pharmacyProfit: number;
+  operatingProfit: number;
+}
+
+export interface CeoDeductionEntry {
+  id: string;
+  date: string; // YYYY-MM-DD the deduction applies to
+  amount: number;
+  note: string;
+  createdAt: string; // ISO timestamp
+  createdBy: string;
+  updatedAt?: string;
+  snapshot: CeoDeductionSnapshot;
+}

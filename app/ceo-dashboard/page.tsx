@@ -1,6 +1,7 @@
 "use client";
 
 import { ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useAuth } from "@/components/AuthProvider";
 import {
   fetchIncomeEntries,
@@ -8,8 +9,14 @@ import {
   fetchProductSaleEntries,
   fetchExtraExpenseEntries,
   fetchHeadOfficeExpenseEntries,
+  fetchCeoDeductions,
+  addCeoDeduction,
+  updateCeoDeduction,
+  deleteCeoDeduction,
 } from "@/lib/firestoreService";
 import {
+  CeoDeductionEntry,
+  CeoDeductionSnapshot,
   ClassIncomeEntry,
   ExtraExpenseEntry,
   HeadOfficeExpenseEntry,
@@ -17,10 +24,39 @@ import {
   ProductSaleEntry,
 } from "@/types";
 
-// Stored locally so the CEO's deduction survives page reloads
-// without touching any shared Firestore collection.
-const DEDUCTION_STORAGE_KEY = "branch_dashboard_ceo_deduction";
-const DEDUCTION_NOTE_STORAGE_KEY = "branch_dashboard_ceo_deduction_note";
+const PAGE_SIZE = 10;
+
+interface ReceiptData {
+  no: string;
+  title: string;
+  issuedAt: Date;
+  printedAt: Date;
+  preparedBy: string;
+  totals: CeoDeductionSnapshot;
+  deduction: number;
+  deductionNote: string;
+  deductionDate?: string;
+}
+
+function stampOf(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(
+    d.getSeconds()
+  )}`;
+}
+
+function formatDateTime(d: Date): string {
+  return `${d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" })} · ${d.toLocaleTimeString(
+    undefined,
+    { hour: "2-digit", minute: "2-digit" }
+  )}`;
+}
+
+function formatDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  if (!y || !m || !d) return date;
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
+}
 
 type RangeKey = "allTime" | "thisYear" | "thisMonth" | "today";
 
@@ -128,6 +164,22 @@ const WalletIcon = () => (
     <path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v3" />
     <path d="M3 5v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3" />
     <path d="M21 12h-4a2 2 0 0 0 0 4h4z" />
+  </svg>
+);
+
+const EditIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+  </svg>
+);
+
+const TrashIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+    <path d="M3 6h18" />
+    <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+    <path d="M10 11v6M14 11v6" />
   </svg>
 );
 
@@ -255,28 +307,36 @@ export default function CEODashboardPage() {
   // Date filter ("" = open ended). Presets just fill these in.
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
-  const [deductionInput, setDeductionInput] = useState("");
-  const [deductionNote, setDeductionNote] = useState("");
-  const [receipt, setReceipt] = useState<{ no: string; issuedAt: Date } | null>(null);
+  const [deductions, setDeductions] = useState<CeoDeductionEntry[]>([]);
+  // Deduction form (used for both add and edit)
+  const [amountInput, setAmountInput] = useState("");
+  const [noteInput, setNoteInput] = useState("");
+  const [dateInput, setDateInput] = useState(() => toDateStr(new Date()));
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [receipt, setReceipt] = useState<ReceiptData | null>(null);
 
   useEffect(() => {
     if (!isAdmin) return;
     let cancelled = false;
     async function load() {
       try {
-        const [inc, cls, prod, extra, ho] = await Promise.all([
+        const [inc, cls, prod, extra, ho, deds] = await Promise.all([
           fetchIncomeEntries(),
           fetchClassIncomeEntries(),
           fetchProductSaleEntries().catch(() => [] as ProductSaleEntry[]),
           fetchExtraExpenseEntries(),
           fetchHeadOfficeExpenseEntries(),
+          fetchCeoDeductions().catch((err) => {
+            console.error("Error loading CEO deductions:", err);
+            return [] as CeoDeductionEntry[];
+          }),
         ]);
         if (cancelled) return;
-        // Restore the saved deduction value and note
-        const saved = window.localStorage.getItem(DEDUCTION_STORAGE_KEY);
-        if (saved) setDeductionInput(saved);
-        const savedNote = window.localStorage.getItem(DEDUCTION_NOTE_STORAGE_KEY);
-        if (savedNote) setDeductionNote(savedNote);
+        setDeductions(deds);
         setIncome(inc);
         setClassIncome(cls);
         setProducts(prod);
@@ -301,6 +361,7 @@ export default function CEODashboardPage() {
   );
 
   const applyPreset = (key: RangeKey) => {
+    setPage(1);
     setStartDate(getRangeStart(key) ?? "");
     setEndDate(key === "allTime" ? "" : toDateStr(new Date()));
   };
@@ -342,7 +403,15 @@ export default function CEODashboardPage() {
     };
   }, [income, classIncome, extraExpenses, headOffice, products, inRange]);
 
-  const deduction = Math.max(0, Number(deductionInput) || 0);
+  // Saved deductions that fall inside the selected date range
+  const deductionsInRange = useMemo(() => deductions.filter((d) => inRange(d.date)), [deductions, inRange]);
+  const deduction = deductionsInRange.reduce((s, d) => s + d.amount, 0);
+
+  // Pagination for the deduction history table
+  const pageCount = Math.max(1, Math.ceil(deductionsInRange.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pageRows = deductionsInRange.slice(pageStart, pageStart + PAGE_SIZE);
   // Deduction is subtracted from total income
   const netProfit = figures.totalIncome - deduction;
   const animatedNet = useCountUp(netProfit, 1400);
@@ -354,25 +423,119 @@ export default function CEODashboardPage() {
       : "All Time";
   const rangeLabel = activePreset ? RANGES.find((r) => r.key === activePreset)!.label : periodText;
 
-  const handleDeductionChange = (raw: string) => {
-    if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) return; // positive numbers only
-    setDeductionInput(raw);
-    if (raw === "") window.localStorage.removeItem(DEDUCTION_STORAGE_KEY);
-    else window.localStorage.setItem(DEDUCTION_STORAGE_KEY, raw);
+  const snapshotNow = (): CeoDeductionSnapshot => ({
+    periodLabel: activePreset ? `${rangeLabel}${startDate || endDate ? ` (${periodText})` : ""}` : periodText,
+    totalIncome: figures.totalIncome,
+    totalExpenses: figures.totalExpenses,
+    dermaProfit: figures.dermaProfit,
+    pharmacyProfit: figures.clinicProfit,
+    operatingProfit: figures.operatingProfit,
+  });
+
+  const receiptForDeduction = (d: CeoDeductionEntry): ReceiptData => {
+    const created = d.createdAt ? new Date(d.createdAt) : new Date();
+    return {
+      no: `3DL-D-${stampOf(created)}`,
+      title: "Deduction Receipt",
+      issuedAt: created,
+      printedAt: new Date(),
+      preparedBy: d.createdBy || "Administrator",
+      totals: d.snapshot ?? snapshotNow(),
+      deduction: d.amount,
+      deductionNote: d.note,
+      deductionDate: d.date,
+    };
   };
 
-  const handleNoteChange = (note: string) => {
-    setDeductionNote(note);
-    if (note === "") window.localStorage.removeItem(DEDUCTION_NOTE_STORAGE_KEY);
-    else window.localStorage.setItem(DEDUCTION_NOTE_STORAGE_KEY, note);
-  };
-
-  const openReceipt = () => {
+  const openSummaryReceipt = () => {
     const now = new Date();
-    const stamp = `${toDateStr(now).replace(/-/g, "")}-${String(now.getHours()).padStart(2, "0")}${String(
-      now.getMinutes()
-    ).padStart(2, "0")}${String(now.getSeconds()).padStart(2, "0")}`;
-    setReceipt({ no: `3DL-${stamp}`, issuedAt: now });
+    setReceipt({
+      no: `3DL-S-${stampOf(now)}`,
+      title: "Profit Summary",
+      issuedAt: now,
+      printedAt: now,
+      preparedBy: user?.name ?? "Administrator",
+      totals: snapshotNow(),
+      deduction,
+      deductionNote: `${deductionsInRange.length} saved deduction${deductionsInRange.length === 1 ? "" : "s"} in this period`,
+    });
+  };
+
+  const resetForm = () => {
+    setAmountInput("");
+    setNoteInput("");
+    setDateInput(toDateStr(new Date()));
+    setEditingId(null);
+    setFormError("");
+  };
+
+  const handleAmountChange = (raw: string) => {
+    if (raw !== "" && !/^\d*\.?\d*$/.test(raw)) return; // positive numbers only
+    setAmountInput(raw);
+  };
+
+  const handleSaveDeduction = async () => {
+    const amount = Number(amountInput);
+    if (!amountInput || !amount || amount <= 0) {
+      setFormError("Enter a deduction amount greater than 0.");
+      return;
+    }
+    if (!dateInput) {
+      setFormError("Select the deduction date.");
+      return;
+    }
+    setSaving(true);
+    setFormError("");
+    try {
+      if (editingId) {
+        const updatedAt = new Date().toISOString();
+        const changes = { amount, note: noteInput.trim(), date: dateInput, updatedAt };
+        await updateCeoDeduction(editingId, changes);
+        setDeductions((prev) => prev.map((d) => (d.id === editingId ? { ...d, ...changes } : d)));
+        resetForm();
+      } else {
+        const saved = await addCeoDeduction({
+          amount,
+          note: noteInput.trim(),
+          date: dateInput,
+          createdAt: new Date().toISOString(),
+          createdBy: user?.name ?? "Administrator",
+          snapshot: snapshotNow(),
+        });
+        setDeductions((prev) => [saved, ...prev]);
+        resetForm();
+        setPage(1); // newest entry is shown first
+      }
+    } catch (err) {
+      console.error("Error saving CEO deduction:", err);
+      setFormError("Could not save the deduction. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEdit = (d: CeoDeductionEntry) => {
+    setEditingId(d.id);
+    setAmountInput(String(d.amount));
+    setNoteInput(d.note);
+    setDateInput(d.date);
+    setFormError("");
+    document.getElementById("ceo-deduction-form")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
+  const handleDelete = async (d: CeoDeductionEntry) => {
+    if (!window.confirm(`Delete deduction of ${formatRs(d.amount)} dated ${formatDay(d.date)}? This cannot be undone.`)) return;
+    setDeletingId(d.id);
+    try {
+      await deleteCeoDeduction(d.id);
+      setDeductions((prev) => prev.filter((x) => x.id !== d.id));
+      if (editingId === d.id) resetForm();
+    } catch (err) {
+      console.error("Error deleting CEO deduction:", err);
+      setError("Could not delete the deduction. Please try again.");
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   if (!isAdmin) {
@@ -398,19 +561,27 @@ export default function CEODashboardPage() {
     );
   }
 
-  const receiptRows: { label: string; sub: string; value: number; kind?: "minus" | "total" }[] = [
-    { label: "Total Income", sub: "Daily income + procedures (net of returns)", value: figures.totalIncome },
-    { label: "Total Expenses", sub: "Branch expenses + head office", value: figures.totalExpenses, kind: "minus" },
-    { label: "Derma Profit", sub: "Derma sales − cost", value: figures.dermaProfit },
-    { label: "Pharmacy Profit", sub: "Pharmacy sales − cost", value: figures.clinicProfit },
-    {
-      label: "Operating Net Profit",
-      sub: "Income − expenses + derma + pharmacy",
-      value: figures.operatingProfit,
-      kind: "total",
-    },
-    { label: "Deduction", sub: deductionNote || "CEO deduction · from total income", value: deduction, kind: "minus" },
-  ];
+  const receiptRows: { label: string; sub: string; value: number; kind?: "minus" | "total" }[] = receipt
+    ? [
+        { label: "Total Income", sub: "Daily income + procedures (net of returns)", value: receipt.totals.totalIncome },
+        { label: "Total Expenses", sub: "Branch expenses + head office", value: receipt.totals.totalExpenses, kind: "minus" },
+        { label: "Derma Profit", sub: "Derma sales − cost", value: receipt.totals.dermaProfit },
+        { label: "Pharmacy Profit", sub: "Pharmacy sales − cost", value: receipt.totals.pharmacyProfit },
+        {
+          label: "Operating Net Profit",
+          sub: "Income − expenses + derma + pharmacy",
+          value: receipt.totals.operatingProfit,
+          kind: "total",
+        },
+        {
+          label: "Deduction",
+          sub: receipt.deductionNote || "CEO deduction · from total income",
+          value: receipt.deduction,
+          kind: "minus",
+        },
+      ]
+    : [];
+  const receiptNet = receipt ? receipt.totals.totalIncome - receipt.deduction : 0;
 
   return (
     <>
@@ -446,20 +617,30 @@ export default function CEODashboardPage() {
           animation: ceoShine 5s ease-in-out infinite;
         }
         .ceo-overlay { animation: ceoFade 0.25s ease-out; }
+        .ceo-row { opacity: 0; animation: ceoRise 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
         .ceo-modal   { animation: ceoPop 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
         @media (prefers-reduced-motion: reduce) {
-          .ceo-rise, .ceo-card, .ceo-wave, .ceo-icon, .ceo-shine::before, .ceo-overlay, .ceo-modal {
+          .ceo-rise, .ceo-card, .ceo-wave, .ceo-icon, .ceo-shine::before, .ceo-overlay, .ceo-modal, .ceo-row {
             animation: none; opacity: 1;
           }
         }
         @media print {
-          @page { size: A4; margin: 14mm; }
-          body * { visibility: hidden !important; }
-          .ceo-receipt, .ceo-receipt * { visibility: visible !important; }
-          .ceo-receipt {
-            position: absolute !important; left: 0; top: 0; width: 100%;
-            box-shadow: none !important; border: none !important; max-height: none !important; overflow: visible !important;
+          @page { size: A4; margin: 10mm; }
+          /* Print only the receipt: remove the whole app from the page flow */
+          html, body { height: auto !important; min-height: 0 !important; background: #fff !important; }
+          body > *:not(.ceo-print-root) { display: none !important; }
+          .ceo-print-root .ceo-overlay {
+            position: static !important; display: block !important; padding: 0 !important;
+            background: none !important; backdrop-filter: none !important; overflow: visible !important;
+            animation: none !important;
           }
+          .ceo-print-root .ceo-modal { max-width: 100% !important; animation: none !important; transform: none !important; }
+          .ceo-receipt {
+            box-shadow: none !important; border-radius: 0 !important;
+            break-inside: avoid; page-break-inside: avoid;
+          }
+          .ceo-receipt .ceo-sign { margin-top: 2.5rem !important; }
+          .ceo-receipt .ceo-foot { margin-top: 1.25rem !important; }
           .ceo-no-print { display: none !important; }
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
@@ -491,7 +672,10 @@ export default function CEODashboardPage() {
               type="date"
               value={startDate}
               max={endDate || undefined}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setPage(1);
+              }}
               className="w-32 rounded border border-slate-300 px-1.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-[#16324F]"
             />
             <span className="text-xs font-medium text-slate-500">To:</span>
@@ -499,7 +683,10 @@ export default function CEODashboardPage() {
               type="date"
               value={endDate}
               min={startDate || undefined}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setPage(1);
+              }}
               className="w-32 rounded border border-slate-300 px-1.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-[#16324F]"
             />
             {(startDate || endDate) && (
@@ -512,7 +699,7 @@ export default function CEODashboardPage() {
             )}
           </div>
           <button
-            onClick={openReceipt}
+            onClick={openSummaryReceipt}
             className="flex items-center gap-2 rounded-lg bg-[#16324F] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#0f2439] hover:shadow-md"
           >
             <PrintIcon /> Print Receipt
@@ -566,7 +753,7 @@ export default function CEODashboardPage() {
           <StatCard
             title="Deduction"
             value={deduction}
-            hint={deductionNote || "Entered below · subtracted from total income"}
+            hint={`${deductionsInRange.length} saved deduction${deductionsInRange.length === 1 ? "" : "s"} · subtracted from total income`}
             icon={<DeductionIcon />}
             theme="orange"
             delay={400}
@@ -609,15 +796,31 @@ export default function CEODashboardPage() {
           </div>
         </div>
 
-        {/* Deduction input */}
+        {/* Deduction form */}
         <div
-          className="ceo-card mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+          id="ceo-deduction-form"
+          className={`ceo-card mt-5 rounded-2xl border bg-white p-5 shadow-sm transition-colors ${
+            editingId ? "border-orange-300 ring-4 ring-orange-100" : "border-slate-200"
+          }`}
           style={{ animationDelay: "580ms" }}
         >
-          <div className="grid gap-4 md:grid-cols-[1fr_1.4fr_auto] md:items-end">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-[#16324F]">{editingId ? "Edit Deduction" : "Add Deduction"}</h2>
+              <p className="text-xs text-slate-500">
+                {editingId
+                  ? "Update the amount, date or note, then save."
+                  : "Saved deductions are listed below — print a receipt from the table any time."}
+              </p>
+            </div>
+            {editingId && (
+              <span className="rounded-full bg-orange-100 px-3 py-1 text-[11px] font-semibold text-orange-700">Editing</span>
+            )}
+          </div>
+          <div className="grid gap-4 md:grid-cols-[1fr_0.9fr_1.4fr_auto] md:items-end">
             <div>
               <label htmlFor="ceo-deduction" className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
-                Deduction Amount
+                Amount
               </label>
               <div className="relative mt-1.5">
                 <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-semibold text-slate-400">
@@ -628,11 +831,23 @@ export default function CEODashboardPage() {
                   type="text"
                   inputMode="decimal"
                   placeholder="0"
-                  value={deductionInput}
-                  onChange={(e) => handleDeductionChange(e.target.value)}
+                  value={amountInput}
+                  onChange={(e) => handleAmountChange(e.target.value)}
                   className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pl-11 pr-3 text-base font-semibold text-slate-800 outline-none transition-all focus:border-orange-400 focus:bg-white focus:ring-4 focus:ring-orange-100"
                 />
               </div>
+            </div>
+            <div>
+              <label htmlFor="ceo-date" className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+                Date
+              </label>
+              <input
+                id="ceo-date"
+                type="date"
+                value={dateInput}
+                onChange={(e) => setDateInput(e.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 outline-none transition-all focus:border-orange-400 focus:bg-white focus:ring-4 focus:ring-orange-100"
+              />
             </div>
             <div>
               <label htmlFor="ceo-note" className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
@@ -643,36 +858,182 @@ export default function CEODashboardPage() {
                 type="text"
                 maxLength={80}
                 placeholder="e.g. CEO withdrawal, partner share…"
-                value={deductionNote}
-                onChange={(e) => handleNoteChange(e.target.value)}
+                value={noteInput}
+                onChange={(e) => setNoteInput(e.target.value)}
                 className="mt-1.5 w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 outline-none transition-all focus:border-orange-400 focus:bg-white focus:ring-4 focus:ring-orange-100"
               />
             </div>
             <div className="flex gap-2">
-              {(deductionInput || deductionNote) && (
+              {(editingId || amountInput || noteInput) && (
                 <button
-                  onClick={() => {
-                    handleDeductionChange("");
-                    handleNoteChange("");
-                  }}
-                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100"
+                  onClick={resetForm}
+                  disabled={saving}
+                  className="rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-50"
                 >
-                  Reset
+                  Cancel
                 </button>
               )}
               <button
-                onClick={openReceipt}
-                className="flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-orange-700"
+                onClick={handleSaveDeduction}
+                disabled={saving}
+                className="flex items-center gap-2 whitespace-nowrap rounded-xl bg-orange-600 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-wait disabled:opacity-60"
               >
-                <PrintIcon /> Print
+                {saving && <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />}
+                {editingId ? "Update Deduction" : "Save Deduction"}
               </button>
             </div>
           </div>
+          {formError && <p className="mt-3 text-xs font-medium text-rose-600">{formError}</p>}
+        </div>
+
+        {/* Deduction history table */}
+        <div
+          className="ceo-card mt-5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+          style={{ animationDelay: "680ms" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-orange-50 to-white px-5 py-4">
+            <div>
+              <h2 className="text-base font-bold text-[#16324F]">Deduction History</h2>
+              <p className="text-xs text-slate-500">
+                Showing {deductionsInRange.length} of {deductions.length} · {rangeLabel}
+              </p>
+            </div>
+            <div className="rounded-xl bg-orange-100 px-4 py-2 text-right">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-orange-700">Total Deducted</p>
+              <p className="text-base font-extrabold tabular-nums text-orange-900">{formatRs(deduction)}</p>
+            </div>
+          </div>
+
+          {deductionsInRange.length === 0 ? (
+            <div className="px-5 py-12 text-center">
+              <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-orange-50 text-orange-500">
+                <DeductionIcon />
+              </div>
+              <p className="text-sm font-medium text-slate-600">No deductions in this period</p>
+              <p className="text-xs text-slate-400">Add one above and it will appear here.</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 text-left text-[11px] uppercase tracking-wider text-slate-500">
+                    <th className="px-5 py-3 font-semibold">#</th>
+                    <th className="px-5 py-3 font-semibold">Deduction Date</th>
+                    <th className="px-5 py-3 font-semibold">Note</th>
+                    <th className="px-5 py-3 text-right font-semibold">Amount</th>
+                    <th className="px-5 py-3 font-semibold">Created</th>
+                    <th className="px-5 py-3 text-right font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pageRows.map((d, i) => (
+                    <tr
+                      key={`${currentPage}-${d.id}`}
+                      className={`ceo-row border-t border-slate-100 transition-colors hover:bg-orange-50/40 ${
+                        editingId === d.id ? "bg-orange-50" : ""
+                      } ${deletingId === d.id ? "opacity-40" : ""}`}
+                      style={{ animationDelay: `${Math.min(i, 12) * 50}ms` }}
+                    >
+                      <td className="px-5 py-3 text-xs text-slate-400">{pageStart + i + 1}</td>
+                      <td className="whitespace-nowrap px-5 py-3 font-medium text-slate-800">{formatDay(d.date)}</td>
+                      <td className="max-w-[260px] truncate px-5 py-3 text-slate-600" title={d.note}>
+                        {d.note || <span className="text-slate-300">—</span>}
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-3 text-right font-bold tabular-nums text-rose-600">
+                        {formatRs(d.amount)}
+                      </td>
+                      <td className="whitespace-nowrap px-5 py-3 text-xs text-slate-500">
+                        {d.createdAt ? formatDateTime(new Date(d.createdAt)) : "—"}
+                        {d.createdBy && <span className="block text-[10px] text-slate-400">by {d.createdBy}</span>}
+                        {d.updatedAt && (
+                          <span className="block text-[10px] text-amber-600">edited {formatDateTime(new Date(d.updatedAt))}</span>
+                        )}
+                      </td>
+                      <td className="px-5 py-3">
+                        <div className="flex justify-end gap-1.5">
+                          <button
+                            onClick={() => setReceipt(receiptForDeduction(d))}
+                            title="Print receipt"
+                            className="rounded-lg p-2 text-[#16324F] transition-colors hover:bg-blue-50"
+                          >
+                            <PrintIcon />
+                          </button>
+                          <button
+                            onClick={() => handleEdit(d)}
+                            title="Edit"
+                            className="rounded-lg p-2 text-amber-600 transition-colors hover:bg-amber-50"
+                          >
+                            <EditIcon />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(d)}
+                            disabled={deletingId === d.id}
+                            title="Delete"
+                            className="rounded-lg p-2 text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50"
+                          >
+                            <TrashIcon />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              {/* Pagination */}
+              {deductionsInRange.length > PAGE_SIZE && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3">
+                  <p className="text-xs text-slate-500">
+                    Showing <span className="font-semibold text-slate-700">{pageStart + 1}</span>–
+                    <span className="font-semibold text-slate-700">
+                      {Math.min(pageStart + PAGE_SIZE, deductionsInRange.length)}
+                    </span>{" "}
+                    of <span className="font-semibold text-slate-700">{deductionsInRange.length}</span>
+                  </p>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => setPage(currentPage - 1)}
+                      disabled={currentPage === 1}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      ‹ Prev
+                    </button>
+                    {Array.from({ length: pageCount }, (_, i) => i + 1)
+                      .filter((n) => n === 1 || n === pageCount || Math.abs(n - currentPage) <= 1)
+                      .map((n, idx, arr) => (
+                        <span key={n} className="flex items-center">
+                          {idx > 0 && n - arr[idx - 1] > 1 && <span className="px-1 text-xs text-slate-400">…</span>}
+                          <button
+                            onClick={() => setPage(n)}
+                            className={`h-8 min-w-8 rounded-lg px-2 text-xs font-semibold transition-all ${
+                              n === currentPage
+                                ? "bg-[#16324F] text-white shadow-sm"
+                                : "text-slate-600 hover:bg-slate-100"
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        </span>
+                      ))}
+                    <button
+                      onClick={() => setPage(currentPage + 1)}
+                      disabled={currentPage === pageCount}
+                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Next ›
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
       {/* Receipt preview + print */}
-      {receipt && (
+      {receipt &&
+        createPortal(
+        <div className="ceo-print-root">
         <div
           className="ceo-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-sm md:items-center"
           onClick={() => setReceipt(null)}
@@ -695,7 +1056,7 @@ export default function CEODashboardPage() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <p className="text-[10px] uppercase tracking-[0.2em] text-blue-100">Profit Receipt</p>
+                    <p className="text-[10px] uppercase tracking-[0.2em] text-blue-100">{receipt.title}</p>
                     <p className="font-mono text-xs font-semibold">{receipt.no}</p>
                   </div>
                 </div>
@@ -705,27 +1066,22 @@ export default function CEODashboardPage() {
                 {/* Meta */}
                 <div className="grid grid-cols-2 gap-4 rounded-xl bg-slate-50 px-4 py-3 text-xs">
                   <div>
-                    <p className="text-slate-400">Issued On</p>
-                    <p className="font-semibold text-slate-800">
-                      {receipt.issuedAt.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" })}
-                      {" · "}
-                      {receipt.issuedAt.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
-                    </p>
+                    <p className="text-slate-400">{receipt.deductionDate ? "Created On" : "Issued On"}</p>
+                    <p className="font-semibold text-slate-800">{formatDateTime(receipt.issuedAt)}</p>
                   </div>
                   <div className="text-right">
                     <p className="text-slate-400">Period</p>
-                    <p className="font-semibold text-slate-800">
-                      {activePreset ? rangeLabel : "Custom Range"}
-                      {startDate || endDate ? ` (${periodText})` : ""}
-                    </p>
+                    <p className="font-semibold text-slate-800">{receipt.totals.periodLabel}</p>
                   </div>
                   <div>
                     <p className="text-slate-400">Prepared By</p>
-                    <p className="font-semibold text-slate-800">{user?.name ?? "Administrator"}</p>
+                    <p className="font-semibold text-slate-800">{receipt.preparedBy}</p>
                   </div>
                   <div className="text-right">
-                    <p className="text-slate-400">Scope</p>
-                    <p className="font-semibold text-slate-800">All Branches</p>
+                    <p className="text-slate-400">{receipt.deductionDate ? "Deduction Date" : "Scope"}</p>
+                    <p className="font-semibold text-slate-800">
+                      {receipt.deductionDate ? formatDay(receipt.deductionDate) : "All Branches"}
+                    </p>
                   </div>
                 </div>
 
@@ -765,11 +1121,11 @@ export default function CEODashboardPage() {
                     <p className="text-xs uppercase tracking-[0.18em] text-blue-100">Net Profit</p>
                     <p className="text-[11px] text-blue-100/80">Total Income − Deduction</p>
                   </div>
-                  <p className="text-2xl font-extrabold tabular-nums">{formatRs(netProfit)}</p>
+                  <p className="text-2xl font-extrabold tabular-nums">{formatRs(receiptNet)}</p>
                 </div>
 
                 {/* Signatures */}
-                <div className="mt-12 grid grid-cols-2 gap-10 text-center text-[11px] text-slate-500">
+                <div className="ceo-sign mt-12 grid grid-cols-2 gap-10 text-center text-[11px] text-slate-500">
                   <div>
                     <div className="border-t border-slate-400 pt-1.5">Prepared By</div>
                   </div>
@@ -778,8 +1134,8 @@ export default function CEODashboardPage() {
                   </div>
                 </div>
 
-                <p className="mt-8 border-t border-slate-100 pt-3 text-center text-[10px] text-slate-400">
-                  This is a system-generated receipt from the 3D Life Laser Branch Dashboard. Thank you.
+                <p className="ceo-foot mt-8 border-t border-slate-100 pt-3 text-center text-[10px] text-slate-400">
+                  System-generated by the 3D Life Laser Branch Dashboard · Printed {formatDateTime(receipt.printedAt)}
                 </p>
               </div>
             </div>
@@ -801,7 +1157,9 @@ export default function CEODashboardPage() {
             </div>
           </div>
         </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 }

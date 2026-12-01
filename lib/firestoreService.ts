@@ -11,7 +11,14 @@ import {
   updateDoc,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import { IncomeEntry, ClassIncomeEntry, ExtraExpenseEntry, HeadOfficeExpenseEntry, ProductSaleEntry } from "@/types";
+import {
+  IncomeEntry,
+  ClassIncomeEntry,
+  ExtraExpenseEntry,
+  HeadOfficeExpenseEntry,
+  ProductSaleEntry,
+  CeoDeductionEntry,
+} from "@/types";
 import { DEFAULT_CATEGORIES } from "./constants";
 
 // ---------- Collections ----------
@@ -295,4 +302,44 @@ export async function saveCategories(categories: string[]): Promise<void> {
   const docRef = doc(db, CATEGORIES_COLLECTION, CATEGORIES_DOC);
   const { setDoc } = await import("firebase/firestore");
   await setDoc(docRef, { list: categories });
+}
+
+// ===================== CEO DEDUCTIONS =====================
+// Used only by the CEO dashboard. Dates are stored as plain "YYYY-MM-DD" strings.
+
+const CEO_DEDUCTIONS_COLLECTION = "ceoDeductions";
+
+export async function fetchCeoDeductions(): Promise<CeoDeductionEntry[]> {
+  const snapshot = await getDocs(collection(db, CEO_DEDUCTIONS_COLLECTION));
+  return snapshot.docs
+    .map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        date: data.date,
+        amount: data.amount ?? 0,
+        note: data.note ?? "",
+        createdAt: data.createdAt ?? "",
+        createdBy: data.createdBy ?? "",
+        updatedAt: data.updatedAt,
+        snapshot: data.snapshot,
+      } as CeoDeductionEntry;
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function addCeoDeduction(entry: Omit<CeoDeductionEntry, "id">): Promise<CeoDeductionEntry> {
+  const docRef = await addDoc(collection(db, CEO_DEDUCTIONS_COLLECTION), entry);
+  return { ...entry, id: docRef.id };
+}
+
+export async function updateCeoDeduction(
+  id: string,
+  data: Partial<Omit<CeoDeductionEntry, "id" | "createdAt" | "createdBy">>
+): Promise<void> {
+  await updateDoc(doc(db, CEO_DEDUCTIONS_COLLECTION, id), data);
+}
+
+export async function deleteCeoDeduction(id: string): Promise<void> {
+  await deleteDoc(doc(db, CEO_DEDUCTIONS_COLLECTION, id));
 }
