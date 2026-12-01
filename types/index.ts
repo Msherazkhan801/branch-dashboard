@@ -79,6 +79,8 @@ export interface CeoDeductionSnapshot {
   periodLabel: string;
   totalIncome: number;
   totalExpenses: number;
+  branchExpenses?: number;
+  headOfficeExpenses?: number;
   dermaProfit: number;
   pharmacyProfit: number;
   operatingProfit: number;

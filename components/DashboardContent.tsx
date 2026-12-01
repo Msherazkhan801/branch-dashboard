@@ -399,7 +399,7 @@ export default function DashboardContent({ branchFilter, title }: DashboardConte
       const custs = filteredClass
         .filter((e) => e.branch === b)
         .reduce((s, e) => s + e.customers, 0);
-      // Note: Derma & Clinic sales are intentionally NOT included in these totals.
+      // Note: Derma & Pharmacy sales are intentionally NOT included in these totals.
       // Their profit is only counted on the CEO Dashboard.
 
       // Branch expense includes its own extra expenses.
@@ -668,7 +668,7 @@ function getStartOfYearStr(): string {
                   : "bg-slate-200 text-slate-400 cursor-not-allowed"
               }`}
             >
-              + {t === "derma" ? "Derma" : "Clinic"}
+              + {t === "derma" ? "Derma" : "Pharmacy"}
             </button>
           ))}
         </div>

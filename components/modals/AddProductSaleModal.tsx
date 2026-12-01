@@ -13,7 +13,7 @@ interface AddProductSaleModalProps {
   fixedBranch?: Branch;
 }
 
-const TYPE_LABEL: Record<ProductSaleType, string> = { derma: "Derma", clinic: "Clinic" };
+const TYPE_LABEL: Record<ProductSaleType, string> = { derma: "Derma", clinic: "Pharmacy" };
 
 export default function AddProductSaleModal(props: AddProductSaleModalProps) {
   if (!props.isOpen) return null;

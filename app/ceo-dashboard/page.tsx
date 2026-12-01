@@ -396,6 +396,8 @@ export default function CEODashboardPage() {
       // Total income = branch income only (daily income + procedures)
       totalIncome,
       totalExpenses,
+      branchExpenses,
+      headOfficeExpenses,
       // Operating net profit = income − expenses + derma profit + clinic profit
       operatingProfit: totalIncome - totalExpenses + dermaProfit + clinicProfit,
       clinicProfit,
@@ -412,8 +414,8 @@ export default function CEODashboardPage() {
   const currentPage = Math.min(page, pageCount);
   const pageStart = (currentPage - 1) * PAGE_SIZE;
   const pageRows = deductionsInRange.slice(pageStart, pageStart + PAGE_SIZE);
-  // Deduction is subtracted from total income
-  const netProfit = figures.totalIncome - deduction;
+  // Deduction is subtracted from operating net profit
+  const netProfit = figures.operatingProfit - deduction;
   const animatedNet = useCountUp(netProfit, 1400);
   const periodText =
     startDate || endDate
@@ -427,6 +429,8 @@ export default function CEODashboardPage() {
     periodLabel: activePreset ? `${rangeLabel}${startDate || endDate ? ` (${periodText})` : ""}` : periodText,
     totalIncome: figures.totalIncome,
     totalExpenses: figures.totalExpenses,
+    branchExpenses: figures.branchExpenses,
+    headOfficeExpenses: figures.headOfficeExpenses,
     dermaProfit: figures.dermaProfit,
     pharmacyProfit: figures.clinicProfit,
     operatingProfit: figures.operatingProfit,
@@ -440,7 +444,7 @@ export default function CEODashboardPage() {
       issuedAt: created,
       printedAt: new Date(),
       preparedBy: d.createdBy || "Administrator",
-      totals: d.snapshot ?? snapshotNow(),
+      totals: snapshotNow(), // always use the figures for the currently selected date filter
       deduction: d.amount,
       deductionNote: d.note,
       deductionDate: d.date,
@@ -564,7 +568,15 @@ export default function CEODashboardPage() {
   const receiptRows: { label: string; sub: string; value: number; kind?: "minus" | "total" }[] = receipt
     ? [
         { label: "Total Income", sub: "Daily income + procedures (net of returns)", value: receipt.totals.totalIncome },
-        { label: "Total Expenses", sub: "Branch expenses + head office", value: receipt.totals.totalExpenses, kind: "minus" },
+        {
+          label: "Total Expenses",
+          sub:
+            receipt.totals.branchExpenses !== undefined && receipt.totals.headOfficeExpenses !== undefined
+              ? `Branch ${formatRs(receipt.totals.branchExpenses)} + head office ${formatRs(receipt.totals.headOfficeExpenses)}`
+              : "Branch expenses + head office",
+          value: receipt.totals.totalExpenses,
+          kind: "minus",
+        },
         { label: "Derma Profit", sub: "Derma sales − cost", value: receipt.totals.dermaProfit },
         { label: "Pharmacy Profit", sub: "Pharmacy sales − cost", value: receipt.totals.pharmacyProfit },
         {
@@ -575,13 +587,13 @@ export default function CEODashboardPage() {
         },
         {
           label: "Deduction",
-          sub: receipt.deductionNote || "CEO deduction · from total income",
+          sub: receipt.deductionNote || "CEO deduction · from operating net profit",
           value: receipt.deduction,
           kind: "minus",
         },
       ]
     : [];
-  const receiptNet = receipt ? receipt.totals.totalIncome - receipt.deduction : 0;
+  const receiptNet = receipt ? receipt.totals.operatingProfit - receipt.deduction : 0;
 
   return (
     <>
@@ -753,7 +765,7 @@ export default function CEODashboardPage() {
           <StatCard
             title="Deduction"
             value={deduction}
-            hint={`${deductionsInRange.length} saved deduction${deductionsInRange.length === 1 ? "" : "s"} · subtracted from total income`}
+            hint={`${deductionsInRange.length} saved deduction${deductionsInRange.length === 1 ? "" : "s"} · subtracted from operating net profit`}
             icon={<DeductionIcon />}
             theme="orange"
             delay={400}
@@ -778,7 +790,7 @@ export default function CEODashboardPage() {
               <div>
                 <p className="text-2xl font-bold text-white md:text-3xl">Net Profit</p>
                 <p className="text-xs text-blue-100/80">
-                  Total Income − Deduction · {rangeLabel}
+                  Operating Net Profit − Deduction · {rangeLabel}
                 </p>
               </div>
             </div>
@@ -1119,7 +1131,7 @@ export default function CEODashboardPage() {
                 <div className="mt-4 flex items-center justify-between rounded-xl bg-gradient-to-r from-[#0f2a52] to-[#1d5fb0] px-5 py-4 text-white">
                   <div>
                     <p className="text-xs uppercase tracking-[0.18em] text-blue-100">Net Profit</p>
-                    <p className="text-[11px] text-blue-100/80">Total Income − Deduction</p>
+                    <p className="text-[11px] text-blue-100/80">Operating Net Profit − Deduction</p>
                   </div>
                   <p className="text-2xl font-extrabold tabular-nums">{formatRs(receiptNet)}</p>
                 </div>

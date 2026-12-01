@@ -42,9 +42,9 @@ export default function DermaClinicSection({ entries, branchFilter, tableOnly = 
 
   const chartData: any = useMemo(() => {
     if (branchFilter) {
-      // Branch dashboard: Derma vs Clinic with cost / sale / profit
+      // Branch dashboard: Derma vs Pharmacy with cost / sale / profit
       return {
-        labels: ["Derma", "Clinic"],
+        labels: ["Derma", "Pharmacy"],
         datasets: [
           { label: "Cost Price", data: [totals.derma.cost, totals.clinic.cost], backgroundColor: "#E15554" },
           { label: "Sale Price", data: [totals.derma.sale, totals.clinic.sale], backgroundColor: "#1FA2A6" },
@@ -64,8 +64,8 @@ export default function DermaClinicSection({ entries, branchFilter, tableOnly = 
       datasets: [
         { label: "Derma Cost", data: BRANCHES.map((b) => byBranch(b, "derma", "costPrice")), backgroundColor: "#F4A3A2" },
         { label: "Derma Sale", data: BRANCHES.map((b) => byBranch(b, "derma", "salePrice")), backgroundColor: "#8B5CF6" },
-        { label: "Clinic Cost", data: BRANCHES.map((b) => byBranch(b, "clinic", "costPrice")), backgroundColor: "#FBCB8A" },
-        { label: "Clinic Sale", data: BRANCHES.map((b) => byBranch(b, "clinic", "salePrice")), backgroundColor: "#1FA2A6" },
+        { label: "Pharmacy Cost", data: BRANCHES.map((b) => byBranch(b, "clinic", "costPrice")), backgroundColor: "#FBCB8A" },
+        { label: "Pharmacy Sale", data: BRANCHES.map((b) => byBranch(b, "clinic", "salePrice")), backgroundColor: "#1FA2A6" },
       ],
     };
   }, [entries, branchFilter, totals]);
@@ -84,12 +84,12 @@ export default function DermaClinicSection({ entries, branchFilter, tableOnly = 
 
   const cards = [
     { label: "Derma", ...totals.derma, accent: "text-purple-600" },
-    { label: "Clinic", ...totals.clinic, accent: "text-teal-600" },
+    { label: "Pharmacy", ...totals.clinic, accent: "text-teal-600" },
   ];
 
   return (
     <div className="mt-6">
-      <h2 className="text-xl font-bold text-[#16324F] mb-3">💊 Derma &amp; Clinic</h2>
+      <h2 className="text-xl font-bold text-[#16324F] mb-3">💊 Derma &amp; Pharmacy</h2>
 
       {!tableOnly && (
       <>
@@ -122,7 +122,7 @@ export default function DermaClinicSection({ entries, branchFilter, tableOnly = 
 
       <div className="bg-white rounded-xl border border-gray-200 p-4">
         <h3 className="font-semibold text-gray-800 mb-3">
-          {branchFilter ? `${branchFilter} - Derma vs Clinic` : "Derma & Clinic by Branch"}
+          {branchFilter ? `${branchFilter} - Derma vs Pharmacy` : "Derma & Pharmacy by Branch"}
         </h3>
         <div className="h-72">
           <Bar data={chartData} options={options} />
@@ -132,13 +132,13 @@ export default function DermaClinicSection({ entries, branchFilter, tableOnly = 
       )}
 
       {tableOnly && entries.length === 0 && (
-        <p className="text-sm text-gray-400 bg-white rounded-xl border border-gray-200 p-4">No derma or clinic entries yet.</p>
+        <p className="text-sm text-gray-400 bg-white rounded-xl border border-gray-200 p-4">No derma or pharmacy entries yet.</p>
       )}
 
       {entries.length > 0 && (
         <div className="bg-white rounded-xl border border-gray-200 overflow-hidden mt-4">
           <div className="p-4 border-b border-gray-100">
-            <h3 className="font-semibold text-gray-800">Derma &amp; Clinic Entries</h3>
+            <h3 className="font-semibold text-gray-800">Derma &amp; Pharmacy Entries</h3>
           </div>
           <div className="overflow-x-auto max-h-64 overflow-y-auto">
             <table className="w-full text-sm">
@@ -158,7 +158,7 @@ export default function DermaClinicSection({ entries, branchFilter, tableOnly = 
                   const profit = e.salePrice - e.costPrice;
                   return (
                     <tr key={e.id} className="border-t border-gray-100 hover:bg-gray-50">
-                      <td className="p-3 capitalize">{e.type}</td>
+                      <td className="p-3">{e.type === "clinic" ? "Pharmacy" : "Derma"}</td>
                       <td className="p-3">{e.branch}</td>
                       <td className="p-3">{e.date}</td>
                       <td className="p-3 text-red-600">${e.costPrice.toLocaleString()}</td>
@@ -181,7 +181,7 @@ export default function DermaClinicSection({ entries, branchFilter, tableOnly = 
                           <Authorized permission="delete" fallback={null}>
                             <button
                               onClick={() => {
-                                if (window.confirm(`Delete this ${e.type} entry?`)) onDelete(e.id);
+                                if (window.confirm(`Delete this ${e.type === "clinic" ? "pharmacy" : "derma"} entry?`)) onDelete(e.id);
                               }}
                               className="text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 border border-red-300 rounded px-2 py-1"
                             >

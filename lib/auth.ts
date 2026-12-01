@@ -75,7 +75,7 @@ export const PERMISSIONS: Record<UserRole, Record<Permission, boolean>> = {
   "data-entry": {
     view: true,
     create: true,
-    edit: true,
+    edit: false, // data-entry users can add records but not edit them
     delete: false,
   },
 };
