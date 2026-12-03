@@ -191,6 +191,14 @@ const PrintIcon = () => (
   </svg>
 );
 
+const CalendarIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+    <rect x="3" y="4" width="18" height="18" rx="2" />
+    <path d="M16 2v4M8 2v4M3 10h18" />
+    <path d="M8 14h3M8 18h6" />
+  </svg>
+);
+
 /* ───────────────────────── Stat card ───────────────────────── */
 
 type Theme = "teal" | "blue" | "green" | "purple" | "orange";
@@ -318,6 +326,7 @@ export default function CEODashboardPage() {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [receipt, setReceipt] = useState<ReceiptData | null>(null);
+  const [showDaily, setShowDaily] = useState(false);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -408,6 +417,41 @@ export default function CEODashboardPage() {
   // Saved deductions that fall inside the selected date range
   const deductionsInRange = useMemo(() => deductions.filter((d) => inRange(d.date)), [deductions, inRange]);
   const deduction = deductionsInRange.reduce((s, d) => s + d.amount, 0);
+
+  // Daily report: per day, deduction minus that day's expenses (branch + head office)
+  const dailyReport = useMemo(() => {
+    const map = new Map<string, { date: string; deduction: number; branchExpenses: number; headOfficeExpenses: number }>();
+    const row = (date: string) => {
+      let r = map.get(date);
+      if (!r) {
+        r = { date, deduction: 0, branchExpenses: 0, headOfficeExpenses: 0 };
+        map.set(date, r);
+      }
+      return r;
+    };
+    deductionsInRange.forEach((d) => (row(d.date).deduction += d.amount));
+    extraExpenses.filter((e) => inRange(e.date)).forEach((e) => (row(e.date).branchExpenses += e.amount));
+    headOffice.filter((e) => inRange(e.date)).forEach((e) => (row(e.date).headOfficeExpenses += e.amount));
+
+    const rows = [...map.values()]
+      .map((r) => {
+        const expenses = r.branchExpenses + r.headOfficeExpenses;
+        return { ...r, expenses, balance: r.deduction - expenses };
+      })
+      .sort((a, b) => b.date.localeCompare(a.date)); // newest day first
+
+    const totals = rows.reduce(
+      (t, r) => ({
+        deduction: t.deduction + r.deduction,
+        branchExpenses: t.branchExpenses + r.branchExpenses,
+        headOfficeExpenses: t.headOfficeExpenses + r.headOfficeExpenses,
+        expenses: t.expenses + r.expenses,
+        balance: t.balance + r.balance,
+      }),
+      { deduction: 0, branchExpenses: 0, headOfficeExpenses: 0, expenses: 0, balance: 0 }
+    );
+    return { rows, totals };
+  }, [deductionsInRange, extraExpenses, headOffice, inRange]);
 
   // Pagination for the deduction history table
   const pageCount = Math.max(1, Math.ceil(deductionsInRange.length / PAGE_SIZE));
@@ -711,6 +755,12 @@ export default function CEODashboardPage() {
               </button>
             )}
           </div>
+          <button
+            onClick={() => setShowDaily(true)}
+            className="flex items-center gap-2 rounded-lg bg-orange-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-orange-700 hover:shadow-md"
+          >
+            <CalendarIcon /> Daily Report
+          </button>
           <button
             onClick={openSummaryReceipt}
             className="flex items-center gap-2 rounded-lg bg-[#16324F] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition-all hover:bg-[#0f2439] hover:shadow-md"
@@ -1042,6 +1092,125 @@ export default function CEODashboardPage() {
           )}
         </div>
       </section>
+
+      {/* Daily report: deduction − expenses per day */}
+      {showDaily &&
+        !receipt &&
+        createPortal(
+          <div className="ceo-print-root">
+            <div
+              className="ceo-overlay fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-sm md:items-center"
+              onClick={() => setShowDaily(false)}
+            >
+              <div className="ceo-modal w-full max-w-4xl" onClick={(e) => e.stopPropagation()}>
+                <div className="ceo-receipt overflow-hidden rounded-2xl bg-white shadow-2xl">
+                  <div className="relative overflow-hidden bg-gradient-to-r from-[#0f2a52] via-[#16407a] to-[#1d5fb0] px-6 py-5 text-white">
+                    <div className="relative flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <p className="text-lg font-extrabold tracking-wide">Daily Report</p>
+                        <p className="text-[11px] text-blue-100">Deduction − Expenses (branch + head office) · {rangeLabel}</p>
+                      </div>
+                      <div className="rounded-xl bg-white/15 px-4 py-2 text-right">
+                        <p className="text-[10px] uppercase tracking-[0.18em] text-blue-100">Balance</p>
+                        <p
+                          className={`text-xl font-extrabold tabular-nums ${
+                            dailyReport.totals.balance < 0 ? "text-rose-200" : "text-white"
+                          }`}
+                        >
+                          {formatRs(dailyReport.totals.balance)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {dailyReport.rows.length === 0 ? (
+                    <div className="px-6 py-12 text-center">
+                      <p className="text-sm font-medium text-slate-600">No deductions or expenses in this period</p>
+                      <p className="text-xs text-slate-400">Change the date filter to see other days.</p>
+                    </div>
+                  ) : (
+                    <div className="max-h-[60vh] overflow-auto print:max-h-none print:overflow-visible">
+                      <table className="w-full text-sm">
+                        <thead className="sticky top-0 z-10">
+                          <tr className="bg-slate-50 text-left text-[11px] uppercase tracking-wider text-slate-500">
+                            <th className="px-4 py-3 font-semibold">Date</th>
+                            <th className="px-4 py-3 text-right font-semibold">Deduction</th>
+                            <th className="px-4 py-3 text-right font-semibold">Branch Exp.</th>
+                            <th className="px-4 py-3 text-right font-semibold">Head Office Exp.</th>
+                            <th className="px-4 py-3 text-right font-semibold">Total Expenses</th>
+                            <th className="px-4 py-3 text-right font-semibold">Deduction − Expenses</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {dailyReport.rows.map((r) => (
+                            <tr key={r.date} className="border-t border-slate-100 hover:bg-orange-50/40">
+                              <td className="whitespace-nowrap px-4 py-2.5 font-medium text-slate-800">{formatDay(r.date)}</td>
+                              <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-orange-700">
+                                {formatRs(r.deduction)}
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-slate-600">
+                                {formatRs(r.branchExpenses)}
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-slate-600">
+                                {formatRs(r.headOfficeExpenses)}
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold tabular-nums text-slate-800">
+                                {formatRs(r.expenses)}
+                              </td>
+                              <td
+                                className={`whitespace-nowrap px-4 py-2.5 text-right font-bold tabular-nums ${
+                                  r.balance < 0 ? "text-rose-600" : "text-emerald-700"
+                                }`}
+                              >
+                                {formatRs(r.balance)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot className="sticky bottom-0">
+                          <tr className="border-t-2 border-[#16324F] bg-slate-100 font-bold text-slate-800">
+                            <td className="px-4 py-3">Total ({dailyReport.rows.length} days)</td>
+                            <td className="px-4 py-3 text-right tabular-nums text-orange-700">
+                              {formatRs(dailyReport.totals.deduction)}
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums">{formatRs(dailyReport.totals.branchExpenses)}</td>
+                            <td className="px-4 py-3 text-right tabular-nums">
+                              {formatRs(dailyReport.totals.headOfficeExpenses)}
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums">{formatRs(dailyReport.totals.expenses)}</td>
+                            <td
+                              className={`px-4 py-3 text-right tabular-nums ${
+                                dailyReport.totals.balance < 0 ? "text-rose-600" : "text-emerald-700"
+                              }`}
+                            >
+                              {formatRs(dailyReport.totals.balance)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <div className="ceo-no-print mt-4 flex justify-end gap-2">
+                  <button
+                    onClick={() => setShowDaily(false)}
+                    className="rounded-xl bg-white/90 px-4 py-2 text-sm font-semibold text-slate-700 shadow hover:bg-white"
+                  >
+                    Close
+                  </button>
+                  <button
+                    onClick={() => window.print()}
+                    className="flex items-center gap-2 rounded-xl bg-orange-600 px-5 py-2 text-sm font-semibold text-white shadow hover:bg-orange-700"
+                  >
+                    <PrintIcon /> Print / Save PDF
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Receipt preview + print */}
       {receipt &&
